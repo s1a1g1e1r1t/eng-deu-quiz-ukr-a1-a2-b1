@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.StarBorder
@@ -43,24 +44,55 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.Word
 import com.example.ui.theme.AccentEmerald
 import com.example.ui.theme.AccentGold
-import com.example.ui.theme.AccentRose
+import com.example.ui.theme.ArticleDasEmerald
+import com.example.ui.theme.ArticleDerBlue
+import com.example.ui.theme.ArticleDieRose
+import com.example.ui.theme.PrimaryIndigo
 import com.example.ui.theme.PrimaryIndigoLight
+
+@Composable
+fun GermanArticleBadge(
+    article: String,
+    modifier: Modifier = Modifier
+) {
+    val badgeColor = when (article.lowercase()) {
+        "der" -> ArticleDerBlue
+        "die" -> ArticleDieRose
+        "das" -> ArticleDasEmerald
+        else -> PrimaryIndigo
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(badgeColor.copy(alpha = 0.14f))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = article.lowercase(),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = badgeColor
+        )
+    }
+}
 
 @Composable
 fun WordCard(
     word: Word,
     onSpeak: (String, String) -> Unit,
     onToggleBookmark: (Int, Boolean) -> Unit,
+    onAskGemini: ((Word) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val article = remember(word.id, word.partOfSpeech) { word.germanArticle() }
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("word_card_${word.id}")
             .clickable { expanded = !expanded },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
@@ -79,8 +111,11 @@ fun WordCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (article != null) {
+                            GermanArticleBadge(article = article)
+                        }
                         Text(
                             text = word.english,
                             style = MaterialTheme.typography.titleLarge.copy(
@@ -89,8 +124,12 @@ fun WordCard(
                             ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
-
-                        // Language badge (EN / DE)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -104,8 +143,6 @@ fun WordCard(
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
-
-                        // CEFR Level pill (A1, A2, B1)
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -119,8 +156,6 @@ fun WordCard(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
-
-                        // Mastery indicator pill
                         val (masteryColor, masteryLabel) = when (word.masteryLevel) {
                             0 -> Color.Gray to "Нове"
                             1 -> AccentGold to "Вчиться"
@@ -141,9 +176,7 @@ fun WordCard(
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -167,31 +200,33 @@ fun WordCard(
                     }
                 }
 
-                // Action buttons: Audio & Bookmark
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = { onSpeak(word.english, word.language) },
                         modifier = Modifier
                             .testTag("speak_word_${word.id}")
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                            .size(48.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.VolumeUp,
-                            contentDescription = "Вимова",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VolumeUp,
+                                contentDescription = "Вимова",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
-
-                    Spacer(modifier = Modifier.width(4.dp))
-
                     IconButton(
                         onClick = { onToggleBookmark(word.id, word.isBookmarked) },
                         modifier = Modifier
                             .testTag("bookmark_word_${word.id}")
-                            .size(40.dp)
+                            .size(48.dp)
                     ) {
                         Icon(
                             imageVector = if (word.isBookmarked) Icons.Filled.Star else Icons.Outlined.StarBorder,
@@ -203,9 +238,8 @@ fun WordCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Ukrainian translation
             Text(
                 text = word.ukrainian,
                 fontSize = 16.sp,
@@ -213,29 +247,40 @@ fun WordCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Category tag
             Spacer(modifier = Modifier.height(6.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(6.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = word.category,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = word.category,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                if (word.intervalDays > 0) {
+                    Text(
+                        text = "Повторення: кожні ${word.intervalDays} дн.",
+                        fontSize = 11.sp,
+                        color = AccentEmerald,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
 
-            // Expanded details: Example sentence with translation
             AnimatedVisibility(visible = expanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                        .padding(10.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(12.dp)
                 ) {
                     Text(
                         text = "Приклад речення:",
@@ -243,7 +288,7 @@ fun WordCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "• ${word.exampleEn}",
                         fontSize = 13.sp,
@@ -255,6 +300,35 @@ fun WordCard(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (onAskGemini != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = PrimaryIndigo.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .testTag("ask_gemini_word_${word.id}")
+                                .clickable { onAskGemini(word) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = PrimaryIndigo,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Пояснення та приклади від Gemini",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryIndigo
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

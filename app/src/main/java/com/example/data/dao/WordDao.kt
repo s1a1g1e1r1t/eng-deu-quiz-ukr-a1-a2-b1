@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface WordDao {
-    @Query("SELECT * FROM words ORDER BY CASE language WHEN 'EN' THEN 1 WHEN 'DE' THEN 2 ELSE 3 END, CASE level WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 ELSE 4 END, id ASC")
+    @Query("SELECT * FROM words ORDER BY CASE level WHEN 'A1' THEN 1 WHEN 'A2' THEN 2 WHEN 'B1' THEN 3 ELSE 4 END, id ASC")
     fun getAllWords(): Flow<List<Word>>
 
     @Query("SELECT * FROM words WHERE level = :level ORDER BY id ASC")
@@ -47,19 +47,40 @@ interface WordDao {
     suspend fun toggleBookmark(id: Int, isBookmarked: Boolean)
 
     @Query("""
-        UPDATE words 
+        UPDATE words
         SET correctAttempts = correctAttempts + :correctInc,
             wrongAttempts = wrongAttempts + :wrongInc,
-            masteryLevel = CASE 
+            masteryLevel = CASE
                 WHEN :correctInc = 1 AND masteryLevel < 3 THEN masteryLevel + 1
                 WHEN :wrongInc = 1 AND masteryLevel > 0 THEN masteryLevel - 1
                 ELSE masteryLevel
+            END,
+            intervalDays = CASE
+                WHEN :correctInc = 1 THEN
+                    CASE intervalDays
+                        WHEN 0 THEN 1
+                        WHEN 1 THEN 3
+                        WHEN 3 THEN 7
+                        ELSE 14
+                    END
+                ELSE 0
+            END,
+            nextReviewTimestamp = CASE
+                WHEN :correctInc = 1 THEN :timestamp + (
+                    CASE intervalDays
+                        WHEN 0 THEN 1
+                        WHEN 1 THEN 3
+                        WHEN 3 THEN 7
+                        ELSE 14
+                    END
+                ) * 86400000
+                ELSE :timestamp + 43200000
             END,
             lastReviewedTimestamp = :timestamp
         WHERE id = :id
     """)
     suspend fun recordAttempt(id: Int, correctInc: Int, wrongInc: Int, timestamp: Long)
 
-    @Query("UPDATE words SET masteryLevel = 0, correctAttempts = 0, wrongAttempts = 0")
+    @Query("UPDATE words SET masteryLevel = 0, correctAttempts = 0, wrongAttempts = 0, lastReviewedTimestamp = 0, nextReviewTimestamp = 0, intervalDays = 0")
     suspend fun resetAllProgress()
 }

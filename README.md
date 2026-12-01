@@ -1,32 +1,22 @@
-# Eng-Deu Quiz (Ukrainian translations, A1–B1)
+<div align="center">
+<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+</div>
 
-A mobile quiz app for learning English and German with Ukrainian translations, covering CEFR levels A1, A2 and B1.
+# Run and deploy your AI Studio app
 
-Created with Google AI Studio.
+This contains everything you need to run your app locally.
 
-## Features
+View your app in AI Studio: https://ai.studio/apps/b00b8837-eecf-49f4-823b-142c32aacd89
 
-- Separate sections for English and German
-- Levels A1, A2 and B1
-- Word guessing quiz
-- Sentence building quiz
-- Ukrainian translations
-- Built-in AI chat assistant powered by Gemini
+## Run Locally
 
-## How to run
+**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
 
-This is an Android app generated with Google AI Studio.
 
-1. Download the repository (Code → Download ZIP) and unzip it.
-2. Open the folder in Android Studio and run it on a phone or emulator.
-
-Or install the APK on an Android phone via USB.
-
-## Notes
-
-The AI chat requires an internet connection and a Gemini API key. The free tier has daily request limits, so the chat may stop responding after heavy use.
-
-## License
-
-Add a license here later if you plan to share the code openly.<img width="204" height="404" alt="Знімок екрану_2026-11-13_15-04-21" src="https://github.com/user-attachments/assets/5c788bbd-8e80-4ca5-be40-d2d9660f78fe" />
-<img width="204" height="404" alt="Знімок екрану_2026-11-13_15-04-21" src="https://github.com/user-attachments/assets/5910450a-af0c-48bb-9815-45946fdf1832" />
+1. Open Android Studio
+2. Select **Open** and choose the directory containing this project
+3. Allow Android Studio to fix any incompatibilities as it imports the project.
+4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
+5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
+6. Run the app on an emulator or physical device
+7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.

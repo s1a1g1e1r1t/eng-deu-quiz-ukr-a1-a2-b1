@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.database.AppDatabase
+import com.example.data.model.Word
 import com.example.data.repository.WordRepository
 import com.example.ui.components.AppBottomNav
 import com.example.ui.components.AppTopBar
@@ -44,12 +45,12 @@ import com.example.ui.theme.PrimaryIndigo
 import com.example.util.TtsHelper
 import com.example.util.configureAppCheck
 import com.example.viewmodel.GeminiChatViewModel
+import com.example.viewmodel.LearningLanguage
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.QuizMode
 import com.example.viewmodel.Screen
 
 class MainActivity : ComponentActivity() {
-
     private lateinit var ttsHelper: TtsHelper
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -117,26 +118,32 @@ fun VocabAppContent(
     val selectedLevel by viewModel.selectedLevel.collectAsState()
     val selectedLanguage by viewModel.selectedLanguage.collectAsState()
 
-    // Handle back button on sub-screens
     BackHandler(enabled = currentScreen !is Screen.Home) {
         viewModel.navigateBack()
     }
 
     val topBarTitle = when (val screen = currentScreen) {
-        is Screen.Home -> "Vocab ${selectedLanguage.flag} ${selectedLanguage.code} • ${selectedLevel.code}"
+        is Screen.Home -> "Eng-Deu ${selectedLanguage.flag} ${selectedLanguage.code} • ${selectedLevel.code}"
         is Screen.ModeSelection -> "Вікторини ${selectedLanguage.code} • ${selectedLevel.code}"
         is Screen.SentenceBuilder -> "100 речень (${selectedLanguage.code} ${selectedLevel.code})"
         is Screen.Dictionary -> "Словник EN / DE"
         is Screen.Stats -> "Мій прогрес"
-        is Screen.GeminiChat -> "Gemini AI-чат"
-        is Screen.Quiz -> screen.category?.let { "Тема: $it" } ?: screen.mode.titleUa
+        is Screen.GeminiChat -> "Gemini AI-репетитор"
+        is Screen.Quiz -> screen.category?.let { "$it • ${selectedLanguage.code}" } ?: screen.mode.titleUa
     }
 
     val hideBottomNav = currentScreen is Screen.Quiz || currentScreen is Screen.GeminiChat
     val showGeminiFab = currentScreen is Screen.Home ||
-            currentScreen is Screen.ModeSelection ||
-            currentScreen is Screen.Dictionary ||
-            currentScreen is Screen.Stats
+        currentScreen is Screen.ModeSelection ||
+        currentScreen is Screen.Dictionary ||
+        currentScreen is Screen.Stats
+
+    val askGeminiAboutWord: (Word) -> Unit = { word ->
+        val wordLang = if (word.language.equals("DE", ignoreCase = true)) LearningLanguage.DE else LearningLanguage.EN
+        viewModel.selectLanguage(wordLang)
+        viewModel.navigateTo(Screen.GeminiChat)
+        geminiChatViewModel.askAboutWord(word, wordLang, selectedLevel)
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -206,12 +213,14 @@ fun VocabAppContent(
                         QuizMode.MULTIPLE_CHOICE, QuizMode.LISTENING -> {
                             QuizPlayScreen(
                                 viewModel = viewModel,
+                                onAskGemini = askGeminiAboutWord,
                                 onFinish = { viewModel.navigateTo(Screen.Home) }
                             )
                         }
                         QuizMode.FLASHCARDS -> {
                             FlashcardsScreen(
                                 viewModel = viewModel,
+                                onAskGemini = askGeminiAboutWord,
                                 onFinish = { viewModel.navigateTo(Screen.Home) }
                             )
                         }
@@ -230,7 +239,10 @@ fun VocabAppContent(
                     }
                 }
                 is Screen.Dictionary -> {
-                    DictionaryScreen(viewModel = viewModel)
+                    DictionaryScreen(
+                        viewModel = viewModel,
+                        onAskGemini = askGeminiAboutWord
+                    )
                 }
                 is Screen.Stats -> {
                     StatsScreen(viewModel = viewModel)

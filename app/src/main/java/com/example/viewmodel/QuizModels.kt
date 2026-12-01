@@ -43,7 +43,7 @@ enum class QuizMode(
         iconName = "quiz"
     ),
     FLASHCARDS(
-        titleUa = "Флеш-картки",
+        titleUa = "Флеш-картки (SRS)",
         subtitleUa = "Перевертай картки, тренуй пам'ять та вимову",
         iconName = "cards"
     ),
@@ -54,7 +54,7 @@ enum class QuizMode(
     ),
     LISTENING(
         titleUa = "Аудіо-вікторина 100 слів",
-        subtitleUa = "Слухай на слух вимову та обирай з 5 варіантів",
+        subtitleUa = "Слухай нативну вимову та обирай з 5 варіантів",
         iconName = "audio"
     ),
     SPEED_MATCH(
@@ -102,9 +102,9 @@ sealed class Screen {
 
 data class QuizQuestion(
     val targetWord: Word,
-    val options: List<String>, // 5 options
+    val options: List<String>,
     val correctAnswer: String,
-    val promptType: PromptType // EN_TO_UA, UA_TO_EN, AUDIO
+    val promptType: PromptType
 )
 
 enum class PromptType {
@@ -124,7 +124,8 @@ data class QuizSessionState(
     val isCorrect: Boolean = false,
     val correctCount: Int = 0,
     val isFinished: Boolean = false,
-    val sessionXpEarned: Int = 0
+    val sessionXpEarned: Int = 0,
+    val isDailyPractice: Boolean = false
 )
 
 data class FlashcardSessionState(
@@ -135,7 +136,9 @@ data class FlashcardSessionState(
     val isFlipped: Boolean = false,
     val knownCount: Int = 0,
     val reviewCount: Int = 0,
-    val isFinished: Boolean = false
+    val isFinished: Boolean = false,
+    val isDailyPractice: Boolean = false,
+    val slowAudio: Boolean = false
 )
 
 data class LetterChip(val id: Int, val char: Char, val isUsed: Boolean = false)
@@ -170,7 +173,6 @@ data class SpeedMatchState(
     val isRunning: Boolean = false
 )
 
-// Sentence Construction (100 sentences per level) State
 data class SentenceChip(
     val id: Int,
     val word: String,

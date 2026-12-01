@@ -24,8 +24,18 @@ class MainViewModel(
     private val ttsHelper: TtsHelper
 ) : ViewModel() {
 
+    private val screenStack = mutableListOf<Screen>(Screen.Home)
+    private val _currentScreen = MutableStateFlow<Screen>(Screen.Home)
+    val currentScreen: StateFlow<Screen> = _currentScreen.asStateFlow()
+
+    private val _selectedLanguage = MutableStateFlow(LearningLanguage.EN)
+    val selectedLanguage: StateFlow<LearningLanguage> = _selectedLanguage.asStateFlow()
+
+    private val _selectedLevel = MutableStateFlow(CefrLevel.A1)
+    val selectedLevel: StateFlow<CefrLevel> = _selectedLevel.asStateFlow()
+
     val allWords: StateFlow<List<Word>> = repository.allWords
-        .stateIn(viewModelScope, SharingStarted.Eagerly, InitialWords.getInitialWords())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val bookmarkedWords: StateFlow<List<Word>> = repository.bookmarkedWords
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -33,54 +43,24 @@ class MainViewModel(
     val mistakeWords: StateFlow<List<Word>> = repository.mistakeWords
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val categories: StateFlow<List<String>> = repository.allCategories
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     val userProgress: StateFlow<UserProgress?> = repository.userProgress
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val allSentences: StateFlow<List<Sentence>> = repository.allSentences
-        .stateIn(viewModelScope, SharingStarted.Eagerly, InitialSentences.getInitialSentences())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Navigation state
-    private val _currentScreen = MutableStateFlow<Screen>(Screen.Home)
-    val currentScreen: StateFlow<Screen> = _currentScreen.asStateFlow()
-
-    private val screenStack = mutableListOf<Screen>(Screen.Home)
-
-    // Active Learning Language (EN, DE)
-    private val _selectedLanguage = MutableStateFlow<LearningLanguage>(LearningLanguage.EN)
-    val selectedLanguage: StateFlow<LearningLanguage> = _selectedLanguage.asStateFlow()
-
-    fun selectLanguage(language: LearningLanguage) {
-        _selectedLanguage.value = language
-    }
-
-    // Active CEFR Level (A1, A2, B1)
-    private val _selectedLevel = MutableStateFlow<CefrLevel>(CefrLevel.A1)
-    val selectedLevel: StateFlow<CefrLevel> = _selectedLevel.asStateFlow()
-
-    fun selectLevel(level: CefrLevel) {
-        _selectedLevel.value = level
-    }
-
-    // Quiz Session State (Multiple Choice 100 words / 5 buttons & Listening)
     private val _quizState = MutableStateFlow<QuizSessionState?>(null)
     val quizState: StateFlow<QuizSessionState?> = _quizState.asStateFlow()
 
-    // Flashcard Session State
     private val _flashcardState = MutableStateFlow<FlashcardSessionState?>(null)
     val flashcardState: StateFlow<FlashcardSessionState?> = _flashcardState.asStateFlow()
 
-    // Word Builder State
     private val _wordBuilderState = MutableStateFlow<WordBuilderState?>(null)
     val wordBuilderState: StateFlow<WordBuilderState?> = _wordBuilderState.asStateFlow()
 
-    // Speed Match State
     private val _speedMatchState = MutableStateFlow<SpeedMatchState?>(null)
     val speedMatchState: StateFlow<SpeedMatchState?> = _speedMatchState.asStateFlow()
 
-    // Sentence Builder State (100 sentences per level)
     private val _sentenceBuilderState = MutableStateFlow<SentenceBuilderSessionState?>(null)
     val sentenceBuilderState: StateFlow<SentenceBuilderSessionState?> = _sentenceBuilderState.asStateFlow()
 
@@ -95,12 +75,28 @@ class MainViewModel(
         }
     }
 
+    fun selectLanguage(language: LearningLanguage) {
+        _selectedLanguage.value = language
+    }
+
+    fun selectLevel(level: CefrLevel) {
+        _selectedLevel.value = level
+    }
+
+    fun setDailyGoal(goal: Int) {
+        viewModelScope.launch {
+            repository.setDailyGoal(goal)
+        }
+    }
+
     fun navigateTo(screen: Screen) {
         if (screen is Screen.SentenceBuilder) {
             startSentenceBuilder(0, _selectedLevel.value, _selectedLanguage.value)
             return
         }
-        screenStack.add(screen)
+        if (screenStack.lastOrNull() != screen) {
+            screenStack.add(screen)
+        }
         _currentScreen.value = screen
     }
 
@@ -120,13 +116,31 @@ class MainViewModel(
         return false
     }
 
-    fun speak(text: String, language: LearningLanguage = _selectedLanguage.value) {
-        ttsHelper.speak(text, language.code)
+    fun speak(
+        text: String,
+        language: LearningLanguage = _selectedLanguage.value,
+        slow: Boolean = false
+    ) {
+        ttsHelper.speak(text, language.code, slow)
     }
 
     fun toggleBookmark(wordId: Int, isBookmarked: Boolean) {
+        val nextValue = !isBookmarked
         viewModelScope.launch {
-            repository.toggleBookmark(wordId, !isBookmarked)
+            repository.toggleBookmark(wordId, nextValue)
+        }
+        _flashcardState.value?.let { fc ->
+            _flashcardState.value = fc.copy(
+                words = fc.words.map { if (it.id == wordId) it.copy(isBookmarked = nextValue) else it }
+            )
+        }
+        _quizState.value?.let { q ->
+            _quizState.value = q.copy(
+                questions = q.questions.map {
+                    if (it.targetWord.id == wordId) it.copy(targetWord = it.targetWord.copy(isBookmarked = nextValue))
+                    else it
+                }
+            )
         }
     }
 
@@ -136,7 +150,69 @@ class MainViewModel(
         }
     }
 
-    // --- Start Quizzes ---
+    /** Builds a prioritized daily vocabulary list: due SRS reviews -> mistakes -> new words -> rest. */
+    private fun buildDailyWordPool(lang: LearningLanguage, level: CefrLevel, count: Int): List<Word> {
+        val allWordList = allWords.value.ifEmpty { InitialWords.getInitialWords() }
+        val langPool = allWordList.filter { it.language.equals(lang.code, ignoreCase = true) }.ifEmpty { allWordList }
+        val levelPool = langPool.filter { it.level.equals(level.code, ignoreCase = true) }.ifEmpty { langPool }
+
+        val now = System.currentTimeMillis()
+        val dueReviews = levelPool.filter { it.nextReviewTimestamp in 1..now }.shuffled()
+        val mistakes = levelPool.filter { it.wrongAttempts > 0 && it !in dueReviews }.shuffled()
+        val unseen = levelPool.filter { it.masteryLevel == 0 && it.lastReviewedTimestamp == 0L && it !in dueReviews && it !in mistakes }.shuffled()
+        val rest = levelPool.filter { it !in dueReviews && it !in mistakes && it !in unseen }.shuffled()
+
+        return (dueReviews + mistakes + unseen + rest).take(count.coerceAtLeast(10))
+    }
+
+    fun startDailyPractice(mode: QuizMode) {
+        val lang = _selectedLanguage.value
+        val level = _selectedLevel.value
+        val goalCount = (userProgress.value?.dailyWordsGoal ?: 15).coerceIn(10, 30)
+        val dailyPool = buildDailyWordPool(lang, level, goalCount)
+        val allWordList = allWords.value.ifEmpty { InitialWords.getInitialWords() }
+        val levelPool = allWordList.filter {
+            it.language.equals(lang.code, ignoreCase = true) && it.level.equals(level.code, ignoreCase = true)
+        }.ifEmpty { allWordList }
+
+        when (mode) {
+            QuizMode.FLASHCARDS -> {
+                _flashcardState.value = FlashcardSessionState(
+                    language = lang,
+                    level = level,
+                    words = dailyPool,
+                    currentIndex = 0,
+                    isFlipped = false,
+                    knownCount = 0,
+                    reviewCount = 0,
+                    isFinished = false,
+                    isDailyPractice = true,
+                    slowAudio = false
+                )
+                navigateTo(Screen.Quiz(QuizMode.FLASHCARDS, "Практика дня"))
+                dailyPool.firstOrNull()?.let { speak(it.english, lang) }
+            }
+            QuizMode.MULTIPLE_CHOICE, QuizMode.LISTENING -> {
+                val questions = generateQuestions(dailyPool, levelPool, mode, maxQuestions = goalCount)
+                _quizState.value = QuizSessionState(
+                    mode = mode,
+                    language = lang,
+                    level = level,
+                    questions = questions,
+                    currentIndex = 0,
+                    correctCount = 0,
+                    isFinished = false,
+                    isDailyPractice = true
+                )
+                navigateTo(Screen.Quiz(mode, "Практика дня"))
+                if (mode == QuizMode.LISTENING && questions.isNotEmpty()) {
+                    speak(questions.first().targetWord.english, lang)
+                }
+            }
+            else -> startQuizSession(mode = mode, level = level, language = lang)
+        }
+    }
+
     fun startQuizSession(
         mode: QuizMode,
         category: String? = null,
@@ -150,6 +226,7 @@ class MainViewModel(
         val allWordList = if (allWords.value.isNotEmpty()) allWords.value else InitialWords.getInitialWords()
         val langPool = allWordList.filter { it.language.equals(targetLang.code, ignoreCase = true) }.ifEmpty { allWordList }
         val levelPool = langPool.filter { it.level.equals(targetLevel.code, ignoreCase = true) }.ifEmpty { langPool }
+
         val wordPool = when {
             onlyMistakes -> mistakeWords.value
                 .filter { it.language.equals(targetLang.code, ignoreCase = true) && it.level.equals(targetLevel.code, ignoreCase = true) }
@@ -165,7 +242,6 @@ class MainViewModel(
 
         when (mode) {
             QuizMode.MULTIPLE_CHOICE, QuizMode.LISTENING -> {
-                // Generate 100 questions (or as many as available in the level pool, up to 100)
                 val questions = generateQuestions(wordPool, levelPool, mode)
                 _quizState.value = QuizSessionState(
                     mode = mode,
@@ -182,10 +258,19 @@ class MainViewModel(
                 }
             }
             QuizMode.FLASHCARDS -> {
+                val now = System.currentTimeMillis()
+                val sortedForSrs = wordPool.sortedBy {
+                    when {
+                        it.nextReviewTimestamp in 1..now -> 0
+                        it.wrongAttempts > 0 -> 1
+                        it.masteryLevel == 0 -> 2
+                        else -> 3
+                    }
+                }
                 _flashcardState.value = FlashcardSessionState(
                     language = targetLang,
                     level = targetLevel,
-                    words = wordPool.take(30),
+                    words = sortedForSrs.take(30),
                     currentIndex = 0,
                     isFlipped = false,
                     knownCount = 0,
@@ -193,7 +278,7 @@ class MainViewModel(
                     isFinished = false
                 )
                 navigateTo(Screen.Quiz(mode, category))
-                wordPool.firstOrNull()?.let { speak(it.english, targetLang) }
+                sortedForSrs.firstOrNull()?.let { speak(it.english, targetLang) }
             }
             QuizMode.WORD_BUILDER -> {
                 val targetList = wordPool.take(20)
@@ -218,11 +303,14 @@ class MainViewModel(
         }
     }
 
-    // --- Multiple Choice with 100 words and 5 options (5 buttons) ---
-    private fun generateQuestions(pool: List<Word>, distractorPool: List<Word>, mode: QuizMode): List<QuizQuestion> {
+    private fun generateQuestions(
+        pool: List<Word>,
+        distractorPool: List<Word>,
+        mode: QuizMode,
+        maxQuestions: Int = 100
+    ): List<QuizQuestion> {
         val allAvailable = if (distractorPool.size >= 5) distractorPool else allWords.value
-        // Take 100 questions from pool
-        val questionsCount = minOf(100, pool.size)
+        val questionsCount = minOf(maxQuestions, pool.size)
         val selectedWords = pool.take(questionsCount)
 
         return selectedWords.map { target ->
@@ -230,13 +318,10 @@ class MainViewModel(
                 QuizMode.LISTENING -> PromptType.AUDIO
                 else -> if (Random.nextBoolean()) PromptType.EN_TO_UA else PromptType.UA_TO_EN
             }
-
             val correctAnswer = when (promptType) {
                 PromptType.EN_TO_UA, PromptType.AUDIO -> target.ukrainian
                 PromptType.UA_TO_EN -> target.english
             }
-
-            // 4 distractors + 1 correct = 5 buttons (options)
             val distractors = allAvailable
                 .filter { it.id != target.id }
                 .shuffled()
@@ -247,7 +332,6 @@ class MainViewModel(
                         PromptType.UA_TO_EN -> distractor.english
                     }
                 }
-
             val options = (distractors + correctAnswer).shuffled()
             QuizQuestion(
                 targetWord = target,
@@ -261,14 +345,12 @@ class MainViewModel(
     fun submitQuizAnswer(answer: String) {
         val current = _quizState.value ?: return
         if (current.isAnswered || current.isFinished) return
-
         val question = current.questions.getOrNull(current.currentIndex) ?: return
-        val isCorrect = answer.trim().equals(question.correctAnswer.trim(), ignoreCase = true)
 
+        val isCorrect = answer.trim().equals(question.correctAnswer.trim(), ignoreCase = true)
         viewModelScope.launch {
             repository.recordAttempt(question.targetWord.id, isCorrect)
         }
-
         speak(question.targetWord.english, current.language)
 
         _quizState.value = current.copy(
@@ -279,10 +361,9 @@ class MainViewModel(
             sessionXpEarned = current.sessionXpEarned + (if (isCorrect) 10 else 2)
         )
 
-        // Automatically transition to the next word after answering (3 seconds delay to review correct answer)
         quizAutoAdvanceJob?.cancel()
         quizAutoAdvanceJob = viewModelScope.launch {
-            delay(3000L)
+            delay(2800L)
             nextQuizQuestion()
         }
     }
@@ -314,16 +395,23 @@ class MainViewModel(
         _flashcardState.value = current.copy(isFlipped = !current.isFlipped)
     }
 
+    fun toggleFlashcardSlowAudio() {
+        val current = _flashcardState.value ?: return
+        val nextSlow = !current.slowAudio
+        _flashcardState.value = current.copy(slowAudio = nextSlow)
+        current.words.getOrNull(current.currentIndex)?.let {
+            speak(it.english, current.language, slow = nextSlow)
+        }
+    }
+
     fun answerFlashcard(known: Boolean) {
         val current = _flashcardState.value ?: return
         val word = current.words.getOrNull(current.currentIndex)
-
         if (word != null) {
             viewModelScope.launch {
                 repository.recordAttempt(word.id, known)
             }
         }
-
         val nextIndex = current.currentIndex + 1
         if (nextIndex >= current.words.size) {
             _flashcardState.value = current.copy(
@@ -339,11 +427,25 @@ class MainViewModel(
                 knownCount = if (known) current.knownCount + 1 else current.knownCount,
                 reviewCount = if (!known) current.reviewCount + 1 else current.reviewCount
             )
-            current.words.getOrNull(nextIndex)?.let { speak(it.english, current.language) }
+            current.words.getOrNull(nextIndex)?.let {
+                speak(it.english, current.language, slow = current.slowAudio)
+            }
         }
     }
 
-    // --- Word Builder Logic ---
+    // --- Word Builder Logic (handles German ß and multi-word phrases cleanly) ---
+    private fun normalizeBuilderChars(raw: String): String {
+        val sb = StringBuilder()
+        for (ch in raw.trim()) {
+            when {
+                ch.isWhitespace() -> Unit // Skip spaces so user builds clean letters
+                ch == 'ß' -> sb.append('ß') // Preserve sharp S instead of Kotlin's uppercasing to SS
+                else -> sb.append(ch.uppercaseChar())
+            }
+        }
+        return sb.toString()
+    }
+
     private fun createWordBuilderState(
         language: LearningLanguage,
         level: CefrLevel,
@@ -353,11 +455,10 @@ class MainViewModel(
         total: Int,
         currentScore: Int
     ): WordBuilderState {
-        val cleanWord = target.english.trim().uppercase()
-        val letters = cleanWord.mapIndexed { index, c ->
+        val normalized = normalizeBuilderChars(target.english)
+        val letters = normalized.mapIndexed { index, c ->
             LetterChip(id = index, char = c, isUsed = false)
         }.shuffled()
-
         return WordBuilderState(
             language = language,
             level = level,
@@ -377,12 +478,10 @@ class MainViewModel(
     fun onLetterChipClicked(chip: LetterChip) {
         val current = _wordBuilderState.value ?: return
         if (current.isChecked || chip.isUsed) return
-
         val updatedAvailable = current.availableLetters.map {
             if (it.id == chip.id) it.copy(isUsed = true) else it
         }
         val updatedEntered = current.enteredLetters + chip
-
         _wordBuilderState.value = current.copy(
             availableLetters = updatedAvailable,
             enteredLetters = updatedEntered
@@ -392,12 +491,10 @@ class MainViewModel(
     fun removeEnteredLetter(chip: LetterChip) {
         val current = _wordBuilderState.value ?: return
         if (current.isChecked) return
-
         val updatedEntered = current.enteredLetters.filterNot { it.id == chip.id }
         val updatedAvailable = current.availableLetters.map {
             if (it.id == chip.id) it.copy(isUsed = false) else it
         }
-
         _wordBuilderState.value = current.copy(
             availableLetters = updatedAvailable,
             enteredLetters = updatedEntered
@@ -408,23 +505,20 @@ class MainViewModel(
         val current = _wordBuilderState.value ?: return
         val target = current.targetWord ?: return
         val assembled = current.enteredLetters.map { it.char }.joinToString("")
-        val isCorrect = assembled.equals(target.english.trim().uppercase(), ignoreCase = true)
-
+        val expected = normalizeBuilderChars(target.english)
+        val isCorrect = assembled == expected
         viewModelScope.launch {
             repository.recordAttempt(target.id, isCorrect)
         }
-
         speak(target.english, current.language)
-
         _wordBuilderState.value = current.copy(
             isChecked = true,
             isCorrect = isCorrect,
             score = if (isCorrect) current.score + 10 else current.score
         )
-
         wordBuilderAutoAdvanceJob?.cancel()
         wordBuilderAutoAdvanceJob = viewModelScope.launch {
-            delay(3000L)
+            delay(2800L)
             nextWordBuilder()
         }
     }
@@ -458,7 +552,7 @@ class MainViewModel(
     ): SpeedMatchState {
         val target = pool.random()
         val isTrueMatch = Random.nextBoolean()
-        val translation = if (isTrueMatch) {
+        val displayedTranslation = if (isTrueMatch) {
             target.ukrainian
         } else {
             pool.filter { it.id != target.id }.randomOrNull()?.ukrainian ?: target.ukrainian
@@ -467,8 +561,8 @@ class MainViewModel(
             language = language,
             level = level,
             targetWord = target,
-            displayedTranslation = translation,
-            isMatchTrue = (translation == target.ukrainian),
+            displayedTranslation = displayedTranslation,
+            isMatchTrue = (displayedTranslation == target.ukrainian),
             remainingSeconds = 30,
             score = 0,
             correctCount = 0,
@@ -483,21 +577,20 @@ class MainViewModel(
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             while (true) {
-                delay(1000)
-                val state = _speedMatchState.value
-                if (state == null || !state.isRunning) break
-
-                val newSeconds = state.remainingSeconds - 1
-                if (newSeconds <= 0) {
-                    _speedMatchState.value = state.copy(
+                delay(1000L)
+                val current = _speedMatchState.value ?: break
+                if (!current.isRunning || current.isFinished) break
+                val newTime = current.remainingSeconds - 1
+                if (newTime <= 0) {
+                    _speedMatchState.value = current.copy(
                         remainingSeconds = 0,
                         isRunning = false,
                         isFinished = true
                     )
-                    viewModelScope.launch { repository.incrementQuizzesCompleted() }
+                    repository.incrementQuizzesCompleted()
                     break
                 } else {
-                    _speedMatchState.value = state.copy(remainingSeconds = newSeconds)
+                    _speedMatchState.value = current.copy(remainingSeconds = newTime)
                 }
             }
         }
@@ -505,22 +598,20 @@ class MainViewModel(
 
     fun answerSpeedMatch(userSaysTrue: Boolean) {
         val current = _speedMatchState.value ?: return
-        if (!current.isRunning || current.isFinished) return
-
+        if (current.isFinished || !current.isRunning) return
         val isCorrect = (userSaysTrue == current.isMatchTrue)
         val target = current.targetWord
-
         if (target != null) {
             viewModelScope.launch {
                 repository.recordAttempt(target.id, isCorrect)
             }
         }
-
-        val allPool = allWords.value
+        val allPool = allWords.value.ifEmpty { InitialWords.getInitialWords() }
         val langCode = current.language.code
         val levelCode = current.level.code
         val langPool = allPool.filter { it.language.equals(langCode, ignoreCase = true) }.ifEmpty { allPool }
         val pool = langPool.filter { it.level.equals(levelCode, ignoreCase = true) }.ifEmpty { langPool }
+
         val nextTarget = pool.random()
         val nextIsTrue = Random.nextBoolean()
         val nextTranslation = if (nextIsTrue) {
@@ -543,7 +634,7 @@ class MainViewModel(
         )
     }
 
-    // --- SENTENCE BUILDER (100 SENTENCES PER LEVEL & LANGUAGE) ---
+    // --- Sentence Builder ---
     fun startSentenceBuilder(
         startIndex: Int = 0,
         level: CefrLevel? = null,
@@ -556,10 +647,10 @@ class MainViewModel(
             .ifEmpty { allSentenceList }
         val sentences = langSentences.filter { it.level.equals(targetLevel.code, ignoreCase = true) }
             .ifEmpty { langSentences }
+
         val safeIndex = startIndex.coerceIn(0, (sentences.size - 1).coerceAtLeast(0))
         val target = sentences.getOrNull(safeIndex) ?: sentences.first()
         val chips = parseSentenceChips(target.english)
-
         val completed = sentences.count { it.isCompleted }
 
         _sentenceBuilderState.value = SentenceBuilderSessionState(
@@ -576,7 +667,6 @@ class MainViewModel(
             completedCount = completed,
             isFinished = false
         )
-
         if (_currentScreen.value != Screen.SentenceBuilder) {
             screenStack.add(Screen.SentenceBuilder)
             _currentScreen.value = Screen.SentenceBuilder
@@ -584,7 +674,6 @@ class MainViewModel(
     }
 
     private fun parseSentenceChips(english: String): List<SentenceChip> {
-        // Tokenize words, preserving words with trailing punctuation or clean words
         val words = english.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         return words.mapIndexed { index, word ->
             SentenceChip(id = index, word = word, isUsed = false)
@@ -594,18 +683,14 @@ class MainViewModel(
     fun onSentenceChipClicked(chip: SentenceChip) {
         val current = _sentenceBuilderState.value ?: return
         if (current.isChecked || chip.isUsed) return
-
         val updatedAvailable = current.availableChips.map {
             if (it.id == chip.id) it.copy(isUsed = true) else it
         }
         val updatedEntered = current.enteredChips + chip
-
         _sentenceBuilderState.value = current.copy(
             availableChips = updatedAvailable,
             enteredChips = updatedEntered
         )
-
-        // If all chips have been placed, automatically check and advance
         if (updatedEntered.size == current.availableChips.size) {
             executeSentenceCheck(updatedEntered)
         }
@@ -615,12 +700,10 @@ class MainViewModel(
         sentenceAutoAdvanceJob?.cancel()
         val current = _sentenceBuilderState.value ?: return
         if (current.isChecked) return
-
         val updatedEntered = current.enteredChips.filterNot { it.id == chip.id }
         val updatedAvailable = current.availableChips.map {
             if (it.id == chip.id) it.copy(isUsed = false) else it
         }
-
         _sentenceBuilderState.value = current.copy(
             availableChips = updatedAvailable,
             enteredChips = updatedEntered
@@ -631,7 +714,6 @@ class MainViewModel(
         sentenceAutoAdvanceJob?.cancel()
         val current = _sentenceBuilderState.value ?: return
         if (current.isChecked) return
-
         val updatedAvailable = current.availableChips.map { it.copy(isUsed = false) }
         _sentenceBuilderState.value = current.copy(
             availableChips = updatedAvailable,
@@ -661,7 +743,6 @@ class MainViewModel(
                 repository.markSentenceCompleted(target.id)
             }
         }
-
         speak(target.english, current.language)
 
         val updatedSentences = if (isCorrect) {
@@ -679,9 +760,8 @@ class MainViewModel(
             completedCount = updatedSentences.count { it.isCompleted }
         )
 
-        // Automatically transition to the next sentence (3 seconds delay to review correct answer)
         sentenceAutoAdvanceJob = viewModelScope.launch {
-            delay(3000L)
+            delay(2800L)
             nextSentence()
         }
     }

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Vocab A1"
+rootProject.name = "Eng-Deu Quiz"
 
 include(":app")

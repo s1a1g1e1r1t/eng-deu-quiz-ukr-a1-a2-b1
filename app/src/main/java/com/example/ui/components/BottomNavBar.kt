@@ -77,7 +77,7 @@ fun AppBottomNav(
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp
     ) {
-        NavTab.values().forEach { tab ->
+        NavTab.entries.forEach { tab ->
             val isSelected = when (tab) {
                 NavTab.HOME -> currentScreen is Screen.Home
                 NavTab.MODES -> currentScreen is Screen.ModeSelection || currentScreen is Screen.Quiz
@@ -85,7 +85,6 @@ fun AppBottomNav(
                 NavTab.DICTIONARY -> currentScreen is Screen.Dictionary
                 NavTab.STATS -> currentScreen is Screen.Stats
             }
-
             NavigationBarItem(
                 selected = isSelected,
                 onClick = { onTabSelected(tab.screen) },

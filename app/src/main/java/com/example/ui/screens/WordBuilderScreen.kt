@@ -18,12 +18,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -55,7 +56,6 @@ import com.example.ui.theme.AccentGold
 import com.example.ui.theme.AccentRose
 import com.example.ui.theme.PrimaryIndigo
 import com.example.ui.theme.PrimaryIndigoLight
-import com.example.viewmodel.LetterChip
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.QuizMode
 
@@ -67,7 +67,6 @@ fun WordBuilderScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.wordBuilderState.collectAsState()
-
     if (state == null) return
     val builder = state!!
 
@@ -90,211 +89,165 @@ fun WordBuilderScreen(
     val target = builder.targetWord ?: return
     val progress = (builder.currentWordIndex + 1).toFloat() / builder.totalWordsCount.toFloat().coerceAtLeast(1f)
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("word_builder_screen"),
-        contentPadding = PaddingValues(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        // Progress bar
-        item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .testTag("word_builder_screen"),
+            contentPadding = PaddingValues(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            color = PrimaryIndigo,
-                            shape = RoundedCornerShape(8.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(color = PrimaryIndigo, shape = RoundedCornerShape(8.dp)) {
+                                Text(
+                                    text = "${builder.language.flag} ${builder.language.code} • ${builder.level.code}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text("Слово ${builder.currentWordIndex + 1} з ${builder.totalWordsCount}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("Бали: ${builder.score}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = PrimaryIndigo)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        color = PrimaryIndigoLight,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Складіть слово ${builder.language.adjectiveUa}:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = target.ukrainian,
+                            style = MaterialTheme.typography.headlineMedium,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("${target.partOfSpeech} • ${target.transcription}", fontSize = 13.sp, fontStyle = FontStyle.Italic, color = PrimaryIndigo)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        IconButton(
+                            onClick = { viewModel.speak(target.english, builder.language) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(PrimaryIndigo.copy(alpha = 0.12f))
+                                .testTag("word_builder_speak_button")
                         ) {
-                            Text(
-                                text = "${builder.language.flag} ${builder.language.code} • ${builder.level.code}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            Icon(Icons.Default.VolumeUp, contentDescription = "Підказка вимови", tint = PrimaryIndigo)
                         }
-                        Text(
-                            text = "Слово ${builder.currentWordIndex + 1} з ${builder.totalWordsCount}",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                    Text(
-                        text = "Бали: ${builder.score}",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AccentGold
-                    )
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = PrimaryIndigoLight,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
             }
-        }
 
-        // Clue Card (Ukrainian translation & category)
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("word_builder_clue_card"),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(
+            // Answer slot
+            item {
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .border(
+                            width = 2.dp,
+                            color = when {
+                                !builder.isChecked -> PrimaryIndigo.copy(alpha = 0.35f)
+                                builder.isCorrect -> AccentEmerald
+                                else -> AccentRose
+                            },
+                            shape = RoundedCornerShape(18.dp)
+                        ),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface
                 ) {
-                    Surface(
-                        color = PrimaryIndigoLight.copy(alpha = 0.15f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = target.category,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PrimaryIndigo,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = "Склади ${builder.language.adjSingleUa} слово для:",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = target.ukrainian,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    IconButton(
-                        onClick = { viewModel.speak(target.english, builder.language) },
+                    FlowRow(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.VolumeUp,
-                            contentDescription = "Підказка вимови",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Entered Letters Slots
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Твоя відповідь (натисни щоб прибрати літеру):",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .padding(12.dp)
-                ) {
-                    if (builder.enteredLetters.isEmpty()) {
-                        Text(
-                            text = "Обирай літери знизу...",
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
-                    } else {
-                        builder.enteredLetters.forEach { chip ->
-                            LetterSlotTile(
-                                chip = chip,
-                                isChecked = builder.isChecked,
-                                isCorrect = builder.isCorrect,
-                                onClick = { viewModel.removeEnteredLetter(chip) }
+                        if (builder.enteredLetters.isEmpty()) {
+                            Text(
+                                text = "Натискайте на літери нижче",
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        } else {
+                            builder.enteredLetters.forEach { chip ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = PrimaryIndigo,
+                                    modifier = Modifier
+                                        .size(width = 40.dp, height = 46.dp)
+                                        .clickable(enabled = !builder.isChecked) { viewModel.removeEnteredLetter(chip) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(chip.char.toString(), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // Available Scrambled Letter Tiles
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Доступні літери:",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
+            // Scrambled letter pool
+            item {
                 FlowRow(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    builder.availableLetters.forEach { chip ->
-                        AvailableLetterTile(
-                            chip = chip,
-                            onClick = { viewModel.onLetterChipClicked(chip) }
-                        )
+                    builder.availableLetters.forEachIndexed { idx, chip ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (chip.isUsed) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                            else MaterialTheme.colorScheme.surface,
+                            shadowElevation = if (chip.isUsed) 0.dp else 3.dp,
+                            modifier = Modifier
+                                .size(width = 46.dp, height = 50.dp)
+                                .testTag("letter_chip_$idx")
+                                .clickable(enabled = !chip.isUsed && !builder.isChecked) {
+                                    viewModel.onLetterChipClicked(chip)
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (chip.isUsed) "" else chip.char.toString(),
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // Verification & Next Action
-        item {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            item {
                 if (!builder.isChecked) {
                     Button(
                         onClick = { viewModel.checkWordBuilder() },
@@ -306,61 +259,40 @@ fun WordBuilderScreen(
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo)
                     ) {
-                        Text(text = "Перевірити слово", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.Check, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Перевірити", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 } else {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (builder.isCorrect) AccentEmerald.copy(alpha = 0.15f)
-                            else AccentRose.copy(alpha = 0.15f)
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                    AnimatedVisibility(visible = true) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (builder.isCorrect) AccentEmerald.copy(alpha = 0.14f)
+                                else AccentRose.copy(alpha = 0.14f)
+                            )
                         ) {
-                            Text(
-                                text = if (builder.isCorrect) "Вірно! Бездоганно! 🎯" else "Правильне написання:",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (builder.isCorrect) AccentEmerald else AccentRose
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${target.english} ${target.transcription}",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = target.exampleEn,
-                                fontSize = 12.sp,
-                                fontStyle = FontStyle.Italic,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = if (builder.isCorrect) "Правильно! (+10 балів)" else "Правильне слово: ${target.english}",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (builder.isCorrect) AccentEmerald else AccentRose
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(
+                                    onClick = { viewModel.nextWordBuilder() },
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("word_builder_next_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo)
+                                ) {
+                                    Text("Далі", fontWeight = FontWeight.Bold)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                            }
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Button(
-                        onClick = { viewModel.nextWordBuilder() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("word_builder_next_button"),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo)
-                    ) {
-                        Text(
-                            text = if (builder.remainingWords.isEmpty()) "Завершити" else "Наступне слово",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
                     }
                 }
             }
@@ -369,123 +301,45 @@ fun WordBuilderScreen(
 }
 
 @Composable
-fun LetterSlotTile(
-    chip: LetterChip,
-    isChecked: Boolean,
-    isCorrect: Boolean,
-    onClick: () -> Unit
-) {
-    val borderColor = when {
-        !isChecked -> PrimaryIndigo
-        isCorrect -> AccentEmerald
-        else -> AccentRose
-    }
-
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .padding(2.dp)
-            .border(2.dp, borderColor, RoundedCornerShape(10.dp))
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(enabled = !isChecked) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = chip.char.toString(),
-            fontSize = 20.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-@Composable
-fun AvailableLetterTile(
-    chip: LetterChip,
-    onClick: () -> Unit
-) {
-    val alpha = if (chip.isUsed) 0.3f else 1f
-
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .padding(2.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (chip.isUsed) MaterialTheme.colorScheme.surfaceVariant
-                else PrimaryIndigo.copy(alpha = 0.15f)
-            )
-            .clickable(enabled = !chip.isUsed) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = chip.char.toString(),
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (chip.isUsed) Color.Gray else PrimaryIndigo
-        )
-    }
-}
-
-@Composable
 fun WordBuilderResultView(
     score: Int,
     totalWords: Int,
     onRetry: () -> Unit,
-    onHome: () -> Unit,
-    modifier: Modifier = Modifier
+    onHome: () -> Unit
 ) {
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp)
-            .testTag("word_builder_result_view"),
+        modifier = Modifier.fillMaxSize().padding(24.dp).testTag("word_builder_result_view"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(
-            text = "Чудова робота! 🧠",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = "Ти набрав $score балів у конструкторі слів!",
-            fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(30.dp))
-
+        Box(
+            modifier = Modifier.size(72.dp).clip(CircleShape).background(AccentGold.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Check, contentDescription = null, tint = AccentGold, modifier = Modifier.size(38.dp))
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Конструктор завершено!", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Spacer(modifier = Modifier.height(8.dp))
+        Text("Ваш результат: $score балів ($totalWords слів)", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(28.dp))
         Button(
             onClick = onRetry,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .testTag("builder_retry_button"),
+            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("word_builder_retry_button"),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = PrimaryIndigo)
         ) {
-            Icon(imageVector = Icons.Default.Replay, contentDescription = null)
+            Icon(Icons.Default.Replay, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
-            Text(text = "Грати ще раз", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Ще раз", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-
         Spacer(modifier = Modifier.height(12.dp))
-
         OutlinedButton(
             onClick = onHome,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .testTag("builder_home_button"),
+            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("word_builder_home_button"),
             shape = RoundedCornerShape(16.dp)
         ) {
-            Text(text = "На головну", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("На головну", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

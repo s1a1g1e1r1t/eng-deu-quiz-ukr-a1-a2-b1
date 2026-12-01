@@ -1,14 +1,11 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,11 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,8 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Card
@@ -44,7 +42,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,18 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.AccentGold
 import com.example.ui.theme.AccentRose
 import com.example.ui.theme.PrimaryIndigo
-import com.example.ui.theme.PrimaryIndigoLight
 import com.example.viewmodel.CefrLevel
 import com.example.viewmodel.ChatAuthor
 import com.example.viewmodel.GeminiChatMessage
@@ -74,7 +67,6 @@ import com.example.viewmodel.GeminiChatViewModel
 import com.example.viewmodel.GeminiRequestState
 import com.example.viewmodel.LearningLanguage
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GeminiChatScreen(
     chatViewModel: GeminiChatViewModel,
@@ -87,343 +79,244 @@ fun GeminiChatScreen(
     val uiState by chatViewModel.uiState.collectAsState()
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val isBusy = uiState.requestState is GeminiRequestState.Loading ||
+        uiState.requestState is GeminiRequestState.Streaming
 
-    val isBusy = uiState.requestState == GeminiRequestState.Loading ||
-            uiState.requestState == GeminiRequestState.Streaming
-
-    // Auto-scroll to latest message while messages arrive or stream
-    LaunchedEffect(uiState.messages.size, uiState.messages.lastOrNull()?.text?.length) {
+    LaunchedEffect(uiState.messages.size, uiState.messages.lastOrNull()?.text) {
         if (uiState.messages.isNotEmpty()) {
-            listState.animateScrollToItem(uiState.messages.size - 1)
+            listState.animateScrollToItem(uiState.messages.lastIndex)
         }
     }
 
-    val quickPrompts = remember(selectedLanguage, selectedLevel) {
-        val langGen = selectedLanguage.titleGenitiveUa
-        listOf(
-            "Поясни ключову граматику рівня ${selectedLevel.code} для $langGen мови",
-            "Дай 5 корисних фраз ${selectedLanguage.adjectiveUa} (${selectedLevel.code}) з прикладами",
-            "Розіграймо короткий діалог ${selectedLanguage.adjectiveUa} рівня ${selectedLevel.code}",
-            "Зроби міні-тест на 3 питання рівня ${selectedLevel.code}"
-        )
-    }
+    val quickPrompts = listOf(
+        "Дай 5 слів дня рівня ${selectedLevel.code} з прикладами",
+        "Проведи міні-діалог в кафе ${selectedLanguage.adjectiveUa}",
+        "Поясни артиклі / часи на рівні ${selectedLevel.code}",
+        "Склади міні-тест з 3 речень для перекладу"
+    )
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding()
-            .testTag("gemini_chat_screen")
-    ) {
-        // Active Language & Level Context Bar + Clear Chat Action
-        Surface(
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            border = BorderStroke(1.dp, PrimaryIndigo.copy(alpha = 0.15f))
+                .fillMaxSize()
+                .widthIn(max = 720.dp)
+                .navigationBarsPadding()
+                .imePadding()
+                .testTag("gemini_chat_screen")
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // Context Header
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    LearningLanguage.values().forEach { lang ->
-                        val active = selectedLanguage == lang
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) PrimaryIndigo else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.clickable { onSelectLanguage(lang) }
-                        ) {
-                            Text(
-                                text = "${lang.flag} ${lang.code}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-
-                    CefrLevel.values().forEach { lvl ->
-                        val active = selectedLevel == lvl
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) AccentGold else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.clickable { onSelectLevel(lvl) }
-                        ) {
-                            Text(
-                                text = lvl.code,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (active) Color.Black else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (uiState.messages.isNotEmpty()) {
-                    IconButton(
-                        onClick = { chatViewModel.clearChat() },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("clear_gemini_chat_button")
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteSweep,
-                            contentDescription = "Очистити чат",
-                            tint = AccentRose
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LearningLanguage.entries.forEach { lang ->
+                                val active = selectedLanguage == lang
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) PrimaryIndigo else MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.clickable { onSelectLanguage(lang) }
+                                ) {
+                                    Text(
+                                        text = "${lang.flag} ${lang.code}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                            CefrLevel.entries.forEach { lvl ->
+                                val active = selectedLevel == lvl
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) PrimaryIndigo.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.clickable { onSelectLevel(lvl) }
+                                ) {
+                                    Text(
+                                        text = lvl.code,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) PrimaryIndigo else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = { chatViewModel.clearChat() },
+                            modifier = Modifier.size(48.dp).testTag("gemini_clear_chat_button")
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Очистити чат", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp)
+                    ) {
+                        items(quickPrompts) { prompt ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = PrimaryIndigo.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, PrimaryIndigo.copy(alpha = 0.25f)),
+                                modifier = Modifier.clickable(enabled = !isBusy) {
+                                    chatViewModel.sendMessage(prompt, selectedLanguage, selectedLevel)
+                                }
+                            ) {
+                                Text(
+                                    text = prompt,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = PrimaryIndigo,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // Messages Area
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            if (uiState.messages.isEmpty()) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+            // Messages List
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (uiState.messages.isEmpty()) {
                     item {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(PrimaryIndigo, PrimaryIndigoLight)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = "Gemini AI",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "Чат-бот Gemini • ${selectedLanguage.flag} ${selectedLanguage.code} (${selectedLevel.code})",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Запитай будь-що про слова, переклад, вимову, граматику або попроси перевірити твоє речення!",
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        )
-                    }
-
-                    item {
-                        Column(
+                        Card(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
-                            Text(
-                                text = "Швидкі запити:",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            Column(modifier = Modifier.padding(18.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = PrimaryIndigo)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Привіт! Я твій AI-репетитор Gemini", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Запитай про будь-яке слово, граматику (${selectedLanguage.code} ${selectedLevel.code}) або натисни на одну з підказок вище для швидкої практики.",
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                items(uiState.messages, key = { it.id }) { msg ->
+                    ChatBubble(
+                        message = msg,
+                        onSpeak = { chatViewModel.speak(msg.text, selectedLanguage) }
+                    )
+                }
+
+                if (uiState.requestState is GeminiRequestState.Error) {
+                    val errorMsg = (uiState.requestState as GeminiRequestState.Error).message
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth().testTag("gemini_error_card"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = AccentRose.copy(alpha = 0.12f))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                quickPrompts.forEachIndexed { idx, prompt ->
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = PrimaryIndigo.copy(alpha = 0.09f),
-                                        border = BorderStroke(1.dp, PrimaryIndigo.copy(alpha = 0.25f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("gemini_quick_prompt_$idx")
-                                            .clickable(enabled = !isBusy) {
-                                                chatViewModel.sendMessage(prompt, selectedLanguage, selectedLevel)
-                                            }
-                                    ) {
-                                        Text(
-                                            text = prompt,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                                        )
+                                Text(
+                                    text = errorMsg,
+                                    fontSize = 12.sp,
+                                    color = AccentRose,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = AccentRose.copy(alpha = 0.15f),
+                                    modifier = Modifier.clickable {
+                                        chatViewModel.retryLastMessage(selectedLanguage, selectedLevel)
+                                    }
+                                ) {
+                                    Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, tint = AccentRose, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Повторити", color = AccentRose, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            }
+
+            // Input Composer
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                tonalElevation = 4.dp,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(uiState.messages, key = { it.id }) { message ->
-                        ChatBubble(
-                            message = message,
-                            onSpeak = {
-                                if (message.text.isNotBlank()) {
-                                    chatViewModel.speak(message.text, selectedLanguage)
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        modifier = Modifier.weight(1f).testTag("gemini_chat_input"),
+                        placeholder = { Text("Напишіть запитання Gemini...", fontSize = 14.sp) },
+                        maxLines = 4,
+                        shape = RoundedCornerShape(18.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                if (inputText.isNotBlank() && !isBusy) {
+                                    val toSend = inputText
+                                    inputText = ""
+                                    chatViewModel.sendMessage(toSend, selectedLanguage, selectedLevel)
                                 }
                             }
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = PrimaryIndigo,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                         )
-                    }
-                }
-            }
-        }
-
-        // Transparent Error Banner
-        val errorState = uiState.requestState as? GeminiRequestState.Error
-        AnimatedVisibility(visible = errorState != null) {
-            if (errorState != null) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .testTag("gemini_error_banner"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = AccentRose.copy(alpha = 0.14f)),
-                    border = BorderStroke(1.dp, AccentRose.copy(alpha = 0.5f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ErrorOutline,
-                            contentDescription = "Помилка",
-                            tint = AccentRose,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = errorState.message,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (uiState.lastFailedPrompt != null) {
-                            TextButton(
-                                onClick = { chatViewModel.retryLastMessage(selectedLanguage, selectedLevel) }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Повторити",
-                                    tint = AccentRose,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Повторити", color = AccentRose, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Bottom Message Input Composer
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            tonalElevation = 4.dp,
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("gemini_chat_input"),
-                    placeholder = {
-                        Text(
-                            text = "Напишіть запитання Gemini...",
-                            fontSize = 14.sp
-                        )
-                    },
-                    maxLines = 4,
-                    shape = RoundedCornerShape(18.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(
-                        onSend = {
-                            if (inputText.isNotBlank() && !isBusy) {
-                                val toSend = inputText
-                                inputText = ""
-                                chatViewModel.sendMessage(toSend, selectedLanguage, selectedLevel)
-                            }
-                        }
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PrimaryIndigo,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                     )
-                )
-
-                val canSend = inputText.isNotBlank() && !isBusy
-                IconButton(
-                    onClick = {
-                        val toSend = inputText
-                        inputText = ""
-                        chatViewModel.sendMessage(toSend, selectedLanguage, selectedLevel)
-                    },
-                    enabled = canSend,
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (canSend) PrimaryIndigo
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        .testTag("gemini_send_button")
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.5.dp,
-                            color = PrimaryIndigo
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Надіслати",
-                            tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    val canSend = inputText.isNotBlank() && !isBusy
+                    IconButton(
+                        onClick = {
+                            val toSend = inputText
+                            inputText = ""
+                            chatViewModel.sendMessage(toSend, selectedLanguage, selectedLevel)
+                        },
+                        enabled = canSend,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(if (canSend) PrimaryIndigo else MaterialTheme.colorScheme.surfaceVariant)
+                            .testTag("gemini_send_button")
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = PrimaryIndigo)
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Надіслати",
+                                tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -451,15 +344,9 @@ private fun ChatBubble(
                     .background(PrimaryIndigo.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.AutoAwesome,
-                    contentDescription = "Gemini",
-                    tint = PrimaryIndigo,
-                    modifier = Modifier.size(18.dp)
-                )
+                Icon(Icons.Default.AutoAwesome, contentDescription = "Gemini", tint = PrimaryIndigo, modifier = Modifier.size(18.dp))
             }
         }
-
         Surface(
             shape = RoundedCornerShape(
                 topStart = 18.dp,
@@ -471,25 +358,14 @@ private fun ChatBubble(
             tonalElevation = if (isUser) 0.dp else 2.dp,
             border = if (isUser) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
             modifier = Modifier
-                .widthIn(max = 300.dp)
+                .widthIn(max = 310.dp)
                 .testTag("chat_bubble_${message.author.name.lowercase()}")
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 if (!isUser && message.text.isEmpty() && message.isStreaming) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = PrimaryIndigo
-                        )
-                        Text(
-                            text = "Gemini думає...",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = PrimaryIndigo)
+                        Text("Gemini думає...", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
                     Text(
@@ -500,32 +376,16 @@ private fun ChatBubble(
                     )
                     if (!isUser && !message.isStreaming && message.text.isNotBlank()) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = PrimaryIndigo.copy(alpha = 0.1f),
                                 modifier = Modifier.clickable { onSpeak() }
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.VolumeUp,
-                                        contentDescription = "Озвучити",
-                                        tint = PrimaryIndigo,
-                                        modifier = Modifier.size(14.dp)
-                                    )
+                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.VolumeUp, contentDescription = "Озвучити", tint = PrimaryIndigo, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Озвучити",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = PrimaryIndigo
-                                    )
+                                    Text("Озвучити", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = PrimaryIndigo)
                                 }
                             }
                         }

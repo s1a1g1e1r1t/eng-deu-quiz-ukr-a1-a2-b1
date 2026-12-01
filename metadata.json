@@ -1,6 +1,6 @@
 {
-  "name": "Vocab A1",
-  "description": "Інтерактивна вікторина для запам'ятовування англійських слів рівня А1 з вимовою, картками та різними режимами тренування.",
+  "name": "Eng-Deu Quiz",
+  "description": "Додаток для вивчення англійської та німецької мов (A1–B1) з флеш-картками, щоденними вправами, тренажером речень, словником та Gemini AI-тьютором.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

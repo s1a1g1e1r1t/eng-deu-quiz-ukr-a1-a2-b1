@@ -27,9 +27,24 @@ interface UserProgressDao {
     @Query("UPDATE user_progress SET quizzesCompleted = quizzesCompleted + 1 WHERE id = 1")
     suspend fun incrementQuizzesCompleted()
 
-    @Query("UPDATE user_progress SET totalXp = totalXp + :xp, quizzesCompleted = quizzesCompleted + 1 WHERE id = 1")
-    suspend fun addQuizResult(xp: Int)
-
     @Query("UPDATE user_progress SET currentStreak = :streak, bestStreak = CASE WHEN :streak > bestStreak THEN :streak ELSE bestStreak END, lastActiveDate = :today WHERE id = 1")
     suspend fun updateStreak(streak: Int, today: String)
+
+    @Query("UPDATE user_progress SET dailyWordsGoal = :goal WHERE id = 1")
+    suspend fun updateDailyGoal(goal: Int)
+
+    @Query("""
+        UPDATE user_progress
+        SET dailyWordsToday = :dailyWordsToday,
+            dailyGoalDate = :dailyGoalDate,
+            totalXp = totalXp + :bonusXp,
+            lastDailyBonusDate = :lastDailyBonusDate
+        WHERE id = 1
+    """)
+    suspend fun updateDailyPractice(
+        dailyWordsToday: Int,
+        dailyGoalDate: String,
+        bonusXp: Int,
+        lastDailyBonusDate: String
+    )
 }

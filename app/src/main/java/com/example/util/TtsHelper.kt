@@ -15,13 +15,12 @@ class TtsHelper(context: Context) : TextToSpeech.OnInitListener {
             val result = tts?.setLanguage(locale)
             if (result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED) {
                 isReady = true
-                tts?.setSpeechRate(0.85f)
+                tts?.setSpeechRate(0.88f)
                 tts?.setPitch(1.0f)
             } else {
-                // Keep usable even if a specific TTS pack isn't preloaded
                 tts?.setLanguage(Locale.US)
                 isReady = true
-                tts?.setSpeechRate(0.85f)
+                tts?.setSpeechRate(0.88f)
                 tts?.setPitch(1.0f)
             }
         }
@@ -34,7 +33,7 @@ class TtsHelper(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    fun speak(text: String, languageCode: String = "EN") {
+    fun speak(text: String, languageCode: String = "EN", slow: Boolean = false) {
         if (!isReady || text.isBlank()) return
         if (!currentLanguageCode.equals(languageCode, ignoreCase = true)) {
             currentLanguageCode = languageCode.uppercase()
@@ -45,6 +44,7 @@ class TtsHelper(context: Context) : TextToSpeech.OnInitListener {
                 }
             }
         }
+        tts?.setSpeechRate(if (slow) 0.62f else 0.88f)
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vocab_tts_${System.currentTimeMillis()}")
     }
 

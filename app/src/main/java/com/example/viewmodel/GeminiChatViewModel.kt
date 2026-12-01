@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.Word
 import com.example.util.TtsHelper
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
@@ -18,7 +19,6 @@ import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import com.google.firebase.appcheck.FirebaseAppCheck
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
@@ -31,7 +31,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
@@ -56,7 +55,6 @@ class GeminiChatViewModel(
                 temperature = 0.7f
                 maxOutputTokens = 1024
                 thinkingConfig = thinkingConfig {
-                    // ThinkingLevel.LOW keeps Gemini 3.8 Flash fast for conversational tutoring
                     thinkingLevel = ThinkingLevel.LOW
                 }
             },
@@ -75,13 +73,17 @@ class GeminiChatViewModel(
         )
     }
 
-    // Store committed conversation history separately so cancelling/timing out a Chat turn
-    // never leaves Chat's internal Semaphore locked or pollutes history with failed prompts.
     private val conversationHistory = mutableListOf<Content>()
     private var generationJob: Job? = null
 
     private val _uiState = MutableStateFlow(GeminiChatUiState())
     val uiState: StateFlow<GeminiChatUiState> = _uiState.asStateFlow()
+
+    fun askAboutWord(word: Word, language: LearningLanguage, level: CefrLevel) {
+        val articleHint = word.germanArticle()?.let { " (артикль $it)" } ?: ""
+        val prompt = "Поясни слово \"${word.english}\"$articleHint (${word.ukrainian}), дай коротку асоціацію для запам'ятовування та 2 прості приклади речень рівня ${level.code} з перекладом українською."
+        sendMessage(prompt, language, level)
+    }
 
     fun sendMessage(
         rawPrompt: String,
@@ -102,62 +104,50 @@ class GeminiChatViewModel(
             text = cleanPrompt
         )
         val assistantMsgId = UUID.randomUUID().toString()
-        val placeholderAssistantMsg = GeminiChatMessage(
+        val placeholderAssistant = GeminiChatMessage(
             id = assistantMsgId,
             author = ChatAuthor.GEMINI,
             text = "",
             isStreaming = true
         )
 
-        _uiState.update { state ->
-            state.copy(
-                messages = state.messages + userMessage + placeholderAssistantMsg,
+        _uiState.update {
+            it.copy(
+                messages = it.messages + userMessage + placeholderAssistant,
                 requestState = GeminiRequestState.Loading,
                 lastFailedPrompt = null
             )
         }
 
-        val contextualPrompt =
-            "[Поточна мова учня: ${language.titleUa} (${language.code}), рівень: ${level.code}]\n$cleanPrompt"
+        val contextualPrompt = "[Контекст учня: ${language.titleUa} (${language.code}), рівень ${level.code}]\n$cleanPrompt"
         val historySnapshot = conversationHistory.toList()
 
-        generationJob?.cancel()
         generationJob = viewModelScope.launch {
             val startedAt = System.currentTimeMillis()
             var appCheckDiag: String? = null
             try {
-                val finalResponse = withTimeout(OVERALL_TIMEOUT_MS) {
-                    withContext(Dispatchers.IO) {
-                        appCheckDiag = preflightAppCheck()
+                withTimeout(OVERALL_TIMEOUT_MS) {
+                    appCheckDiag = preflightAppCheck()
+                    var finalResponse = streamWithWatchdog(
+                        historySnapshot = historySnapshot,
+                        contextualPrompt = contextualPrompt,
+                        assistantMsgId = assistantMsgId
+                    )
 
-                        val streamedText = streamWithWatchdog(
-                            historySnapshot = historySnapshot,
-                            contextualPrompt = contextualPrompt,
-                            assistantMsgId = assistantMsgId
-                        )
-
-                        if (streamedText.isNotBlank()) {
-                            streamedText
-                        } else {
-                            Log.d(TAG, "Falling back to unary sendMessage after stream produced no text.")
-                            val unaryChat = model.startChat(history = historySnapshot)
-                            val unaryResponse = unaryChat.sendMessage(contextualPrompt)
-                            unaryResponse.text.orEmpty().trim()
-                        }
+                    if (finalResponse.isBlank()) {
+                        Log.w(TAG, "Stream produced empty text; retrying with unary sendMessage fallback.")
+                        val fallbackChat = model.startChat(history = historySnapshot)
+                        val unaryResponse = fallbackChat.sendMessage(contextualPrompt)
+                        finalResponse = unaryResponse.text?.trim().orEmpty()
                     }
-                }
 
-                if (finalResponse.isEmpty()) {
-                    removeMessageById(assistantMsgId)
-                    _uiState.update {
-                        it.copy(
-                            requestState = GeminiRequestState.Error("Модель повернула порожню відповідь. Спробуйте ще раз."),
-                            lastFailedPrompt = cleanPrompt
-                        )
+                    if (finalResponse.isBlank()) {
+                        throw IllegalStateException("Модель повернула порожню відповідь.")
                     }
-                } else {
+
                     conversationHistory.add(content("user") { text(contextualPrompt) })
                     conversationHistory.add(content("model") { text(finalResponse) })
+
                     _uiState.update { state ->
                         state.copy(
                             messages = state.messages.map { msg ->
@@ -207,14 +197,10 @@ class GeminiChatViewModel(
                 suspendCancellableCoroutine { cont ->
                     FirebaseAppCheck.getInstance().getAppCheckToken(false)
                         .addOnSuccessListener { token ->
-                            if (cont.isActive) {
-                                cont.resume(Result.success(token.token))
-                            }
+                            if (cont.isActive) cont.resume(Result.success(token.token))
                         }
                         .addOnFailureListener { exc ->
-                            if (cont.isActive) {
-                                cont.resume(Result.failure(exc))
-                            }
+                            if (cont.isActive) cont.resume(Result.failure(exc))
                         }
                 }
             }
@@ -292,7 +278,6 @@ class GeminiChatViewModel(
             watchdogJob.cancel()
         }
 
-        // Propagate parent cancellation (e.g., 60s timeout or clearChat()) before attempting fallback
         currentCoroutineContext().ensureActive()
 
         return if (streamStalled && accumulated.isEmpty()) {

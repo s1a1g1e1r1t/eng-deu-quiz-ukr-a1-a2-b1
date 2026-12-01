@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [Word::class, UserProgress::class, Sentence::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +39,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE words ADD COLUMN nextReviewTimestamp INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE words ADD COLUMN intervalDays INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_progress ADD COLUMN dailyWordsGoal INTEGER NOT NULL DEFAULT 15")
+                db.execSQL("ALTER TABLE user_progress ADD COLUMN dailyWordsToday INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_progress ADD COLUMN dailyGoalDate TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE user_progress ADD COLUMN lastDailyBonusDate TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -46,7 +57,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "vocab_a1_database"
                 )
-                    .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
@@ -64,7 +75,11 @@ abstract class AppDatabase : RoomDatabase() {
                                             quizzesCompleted = 0,
                                             currentStreak = 1,
                                             bestStreak = 1,
-                                            lastActiveDate = today
+                                            lastActiveDate = today,
+                                            dailyWordsGoal = 15,
+                                            dailyWordsToday = 0,
+                                            dailyGoalDate = today,
+                                            lastDailyBonusDate = ""
                                         )
                                     )
                                 }
