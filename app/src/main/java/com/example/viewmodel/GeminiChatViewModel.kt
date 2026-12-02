@@ -3,7 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.BuildConfig
+// import com.example.BuildConfig
 import com.example.data.model.Word
 import com.example.util.TtsHelper
 import kotlinx.coroutines.CancellationException
@@ -86,7 +86,7 @@ class GeminiChatViewModel(
             return
         }
 
-        val apiKey = BuildConfig.GEMINI_API_KEY
+        val apiKey = ""
         if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
             _uiState.update {
                 it.copy(
