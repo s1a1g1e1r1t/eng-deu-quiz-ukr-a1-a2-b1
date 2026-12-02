@@ -1,6 +1,5 @@
 package com.example
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -43,7 +42,6 @@ import com.example.ui.screens.WordBuilderScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.PrimaryIndigo
 import com.example.util.TtsHelper
-import com.example.util.configureAppCheck
 import com.example.viewmodel.GeminiChatViewModel
 import com.example.viewmodel.LearningLanguage
 import com.example.viewmodel.MainViewModel
@@ -55,9 +53,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Configure Firebase App Check with launch intent before any UI or ViewModels
-        configureAppCheck(this, intent)
 
         enableEdgeToEdge()
 
@@ -94,12 +89,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        configureAppCheck(this, intent)
     }
 
     override fun onDestroy() {
