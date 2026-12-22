@@ -3,7 +3,9 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-// import com.example.BuildConfig
+import com.example.BuildConfig
+import com.example.data.model.ExamWritingSpeakingTask
+import com.example.data.model.MiniDialogue
 import com.example.data.model.Word
 import com.example.util.TtsHelper
 import kotlinx.coroutines.CancellationException
@@ -73,6 +75,29 @@ class GeminiChatViewModel(
         sendMessage(prompt, language, level)
     }
 
+    fun startDialogueRoleplay(dialogue: MiniDialogue, language: LearningLanguage, level: CefrLevel) {
+        val prompt =
+            "Проведімо коротку рольову гру ${language.adjectiveUa} на рівні ${level.code} за ситуацією «${dialogue.titleUa}». " +
+                "Контекст: ${dialogue.situationUa} Почни діалог першим як співрозмовник (одна коротка репліка + переклад українською) і зачекай на мою відповідь."
+        sendMessage(prompt, language, level)
+    }
+
+    fun reviewExamDraft(
+        task: ExamWritingSpeakingTask,
+        draft: String,
+        language: LearningLanguage
+    ) {
+        val cleanDraft = draft.trim()
+        val prompt = if (cleanDraft.isNotEmpty()) {
+            "Перевір мою відповідь для іспиту ${language.code} B1 (${task.examLabel} — «${task.titleUa}»). " +
+                "Оціни за критеріями B1 (завдання, граматика, лексика), вкажи помилки та дай покращений варіант:\n\n\"$cleanDraft\""
+        } else {
+            "Допоможи підготуватися до екзаменаційного завдання ${language.code} B1 (${task.examLabel} — «${task.titleUa}»). " +
+                "Сценарій: ${task.scenarioUa}. Дай короткий план відповіді та 4 корисні фрази."
+        }
+        sendMessage(prompt, language, CefrLevel.B1)
+    }
+
     fun sendMessage(
         rawPrompt: String,
         language: LearningLanguage,
@@ -86,7 +111,7 @@ class GeminiChatViewModel(
             return
         }
 
-        val apiKey = ""
+        val apiKey = BuildConfig.GEMINI_API_KEY
         if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
             _uiState.update {
                 it.copy(

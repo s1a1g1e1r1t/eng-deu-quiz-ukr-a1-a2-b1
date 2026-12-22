@@ -147,6 +147,20 @@ class WordRepository(
         checkStreak()
     }
 
+    suspend fun awardDialogueXp(xp: Int) = withContext(Dispatchers.IO) {
+        if (xp <= 0) return@withContext
+        ensureUserProgressExists()
+        userProgressDao.addXp(xp = xp)
+        checkStreak()
+    }
+
+    suspend fun awardExamXp(xp: Int) = withContext(Dispatchers.IO) {
+        if (xp <= 0) return@withContext
+        ensureUserProgressExists()
+        userProgressDao.addXp(xp = xp)
+        checkStreak()
+    }
+
     suspend fun resetAllProgress() = withContext(Dispatchers.IO) {
         wordDao.resetAllProgress()
         sentenceDao.resetAll()

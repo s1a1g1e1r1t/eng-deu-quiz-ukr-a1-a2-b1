@@ -2,11 +2,14 @@ package com.example.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.InitialDialogues
 import com.example.data.InitialSentences
 import com.example.data.InitialWords
+import com.example.data.model.MiniDialogue
 import com.example.data.model.Sentence
 import com.example.data.model.UserProgress
 import com.example.data.model.Word
+import com.example.data.repository.DialogueProgressStore
 import com.example.data.repository.WordRepository
 import com.example.util.TtsHelper
 import kotlinx.coroutines.Job
@@ -21,7 +24,8 @@ import kotlin.random.Random
 
 class MainViewModel(
     private val repository: WordRepository,
-    private val ttsHelper: TtsHelper
+    private val ttsHelper: TtsHelper,
+    private val dialogueProgressStore: DialogueProgressStore? = null
 ) : ViewModel() {
 
     private val screenStack = mutableListOf<Screen>(Screen.Home)
@@ -64,6 +68,14 @@ class MainViewModel(
     private val _sentenceBuilderState = MutableStateFlow<SentenceBuilderSessionState?>(null)
     val sentenceBuilderState: StateFlow<SentenceBuilderSessionState?> = _sentenceBuilderState.asStateFlow()
 
+    private val _completedDialogueIds = MutableStateFlow<Set<String>>(
+        dialogueProgressStore?.getCompletedIds() ?: emptySet()
+    )
+    val completedDialogueIds: StateFlow<Set<String>> = _completedDialogueIds.asStateFlow()
+
+    private val _dialogueSessionState = MutableStateFlow<DialogueSessionState?>(null)
+    val dialogueSessionState: StateFlow<DialogueSessionState?> = _dialogueSessionState.asStateFlow()
+
     private var timerJob: Job? = null
     private var quizAutoAdvanceJob: Job? = null
     private var sentenceAutoAdvanceJob: Job? = null
@@ -104,6 +116,7 @@ class MainViewModel(
         quizAutoAdvanceJob?.cancel()
         sentenceAutoAdvanceJob?.cancel()
         wordBuilderAutoAdvanceJob?.cancel()
+        ttsHelper.stop()
         if (screenStack.size > 1) {
             screenStack.removeAt(screenStack.size - 1)
             val previous = screenStack.last()
@@ -145,6 +158,8 @@ class MainViewModel(
     }
 
     fun resetProgress() {
+        dialogueProgressStore?.clearAll()
+        _completedDialogueIds.value = emptySet()
         viewModelScope.launch {
             repository.resetAllProgress()
         }
@@ -803,6 +818,105 @@ class MainViewModel(
             isCorrect = false,
             isFinished = false
         )
+    }
+
+    // --- Mini-Dialogues & Situations ---
+    fun openDialogue(dialogue: MiniDialogue) {
+        val alreadyCompleted = dialogue.id in _completedDialogueIds.value
+        _dialogueSessionState.value = DialogueSessionState(
+            dialogue = dialogue,
+            visibleLinesCount = if (alreadyCompleted) dialogue.lines.size else 1,
+            showTranslations = true,
+            slowAudio = false,
+            selectedChoiceIndex = null,
+            isChallengeCorrect = false,
+            xpJustAwarded = false
+        )
+        navigateTo(Screen.DialogueDetail(dialogue.id))
+        dialogue.lines.firstOrNull()?.let { firstLine ->
+            ttsHelper.speak(firstLine.text, dialogue.language, slow = false)
+        }
+    }
+
+    fun revealNextDialogueLine() {
+        val current = _dialogueSessionState.value ?: return
+        if (current.visibleLinesCount >= current.dialogue.lines.size) return
+        val nextCount = current.visibleLinesCount + 1
+        _dialogueSessionState.value = current.copy(visibleLinesCount = nextCount)
+        current.dialogue.lines.getOrNull(nextCount - 1)?.let { line ->
+            ttsHelper.speak(line.text, current.dialogue.language, slow = current.slowAudio)
+        }
+    }
+
+    fun showAllDialogueLines() {
+        val current = _dialogueSessionState.value ?: return
+        _dialogueSessionState.value = current.copy(visibleLinesCount = current.dialogue.lines.size)
+    }
+
+    fun toggleDialogueTranslations() {
+        val current = _dialogueSessionState.value ?: return
+        _dialogueSessionState.value = current.copy(showTranslations = !current.showTranslations)
+    }
+
+    fun toggleDialogueSlowAudio() {
+        val current = _dialogueSessionState.value ?: return
+        _dialogueSessionState.value = current.copy(slowAudio = !current.slowAudio)
+    }
+
+    fun speakDialogueLine(text: String, languageCode: String) {
+        val slow = _dialogueSessionState.value?.slowAudio ?: false
+        ttsHelper.speak(text, languageCode, slow = slow)
+    }
+
+    fun speakFullDialogue(dialogue: MiniDialogue) {
+        val slow = _dialogueSessionState.value?.slowAudio ?: false
+        ttsHelper.speakSequence(dialogue.lines.map { it.text }, dialogue.language, slow = slow)
+    }
+
+    fun selectDialogueChoice(choiceIndex: Int) {
+        val current = _dialogueSessionState.value ?: return
+        val choice = current.dialogue.challenge.choices.getOrNull(choiceIndex) ?: return
+        val isBest = choice.isBest
+        var awardedNow = current.xpJustAwarded
+
+        if (isBest && current.dialogue.id !in _completedDialogueIds.value) {
+            val updated = dialogueProgressStore?.markCompleted(current.dialogue.id)
+                ?: (_completedDialogueIds.value + current.dialogue.id)
+            _completedDialogueIds.value = updated
+            awardedNow = true
+            viewModelScope.launch {
+                repository.awardDialogueXp(current.dialogue.xpReward)
+            }
+        }
+
+        _dialogueSessionState.value = current.copy(
+            selectedChoiceIndex = choiceIndex,
+            isChallengeCorrect = isBest,
+            xpJustAwarded = awardedNow
+        )
+
+        if (isBest) {
+            ttsHelper.speak(choice.text, current.dialogue.language, slow = current.slowAudio)
+        }
+    }
+
+    fun openNextDialogue(currentDialogue: MiniDialogue) {
+        val pool = InitialDialogues.getDialogues(currentDialogue.language, currentDialogue.level)
+        if (pool.isEmpty()) return
+        val currentIndex = pool.indexOfFirst { it.id == currentDialogue.id }
+        val nextDialogue = pool[(currentIndex + 1) % pool.size]
+        val alreadyCompleted = nextDialogue.id in _completedDialogueIds.value
+        _dialogueSessionState.value = DialogueSessionState(
+            dialogue = nextDialogue,
+            visibleLinesCount = if (alreadyCompleted) nextDialogue.lines.size else 1,
+            showTranslations = _dialogueSessionState.value?.showTranslations ?: true,
+            slowAudio = _dialogueSessionState.value?.slowAudio ?: false
+        )
+        screenStack[screenStack.lastIndex] = Screen.DialogueDetail(nextDialogue.id)
+        _currentScreen.value = Screen.DialogueDetail(nextDialogue.id)
+        nextDialogue.lines.firstOrNull()?.let { firstLine ->
+            ttsHelper.speak(firstLine.text, nextDialogue.language, slow = _dialogueSessionState.value?.slowAudio ?: false)
+        }
     }
 
     override fun onCleared() {

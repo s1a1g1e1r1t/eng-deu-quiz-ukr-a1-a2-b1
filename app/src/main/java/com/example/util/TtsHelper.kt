@@ -35,6 +35,30 @@ class TtsHelper(context: Context) : TextToSpeech.OnInitListener {
 
     fun speak(text: String, languageCode: String = "EN", slow: Boolean = false) {
         if (!isReady || text.isBlank()) return
+        ensureLanguage(languageCode)
+        tts?.setSpeechRate(if (slow) 0.62f else 0.88f)
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vocab_tts_${System.currentTimeMillis()}")
+    }
+
+    fun speakSequence(lines: List<String>, languageCode: String = "EN", slow: Boolean = false) {
+        if (!isReady || lines.isEmpty()) return
+        ensureLanguage(languageCode)
+        tts?.setSpeechRate(if (slow) 0.62f else 0.88f)
+        val ts = System.currentTimeMillis()
+        lines.forEachIndexed { index, line ->
+            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            tts?.speak(line, queueMode, null, "dialogue_tts_${ts}_$index")
+            if (index < lines.lastIndex) {
+                tts?.playSilentUtterance(450L, TextToSpeech.QUEUE_ADD, "dialogue_pause_${ts}_$index")
+            }
+        }
+    }
+
+    fun stop() {
+        tts?.stop()
+    }
+
+    private fun ensureLanguage(languageCode: String) {
         if (!currentLanguageCode.equals(languageCode, ignoreCase = true)) {
             currentLanguageCode = languageCode.uppercase()
             val result = tts?.setLanguage(localeFor(currentLanguageCode))
@@ -44,8 +68,6 @@ class TtsHelper(context: Context) : TextToSpeech.OnInitListener {
                 }
             }
         }
-        tts?.setSpeechRate(if (slow) 0.62f else 0.88f)
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vocab_tts_${System.currentTimeMillis()}")
     }
 
     fun shutdown() {

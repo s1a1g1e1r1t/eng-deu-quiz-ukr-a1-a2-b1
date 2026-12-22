@@ -24,12 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -53,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.InitialDialogues
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentEmerald
 import com.example.ui.theme.AccentGold
@@ -211,6 +214,85 @@ fun ModeSelectionScreen(
                             Text("Пріоритет слів, які пора повторити сьогодні", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = AccentEmerald)
+                    }
+                }
+            }
+
+            item {
+                val levelDialoguesCount = remember(selectedLanguage, selectedLevel) {
+                    InitialDialogues.getDialogues(selectedLanguage.code, selectedLevel.code).size
+                }
+                Card(
+                    onClick = { viewModel.navigateTo(Screen.Dialogues) },
+                    modifier = Modifier.fillMaxWidth().testTag("mode_dialogues_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = AccentCyan.copy(alpha = 0.12f)),
+                    border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier.size(44.dp).clip(CircleShape).background(AccentCyan.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Forum, contentDescription = "Міні-діалоги", tint = AccentCyan)
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Міні-діалоги та ситуації (${selectedLanguage.code} ${selectedLevel.code})",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "$levelDialoguesCount сценаріїв для рівня ${selectedLevel.code} з аудіо та перевіркою",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = AccentCyan)
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    onClick = {
+                        viewModel.selectLevel(CefrLevel.B1)
+                        viewModel.navigateTo(Screen.ExamPrep)
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("mode_exam_b1_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = AccentGold.copy(alpha = 0.14f)),
+                    border = BorderStroke(1.dp, AccentGold.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier.size(44.dp).clip(CircleShape).background(AccentGold.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.WorkspacePremium, contentDescription = "Іспит B1", tint = AccentGold)
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Підготовка до іспиту B1 (${selectedLanguage.code})",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (selectedLanguage == LearningLanguage.DE) "Goethe / telc B1 • 4 частини + пробний іспит"
+                                else "Cambridge PET B1 • 4 частини + пробний іспит",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = AccentGold)
                     }
                 }
             }

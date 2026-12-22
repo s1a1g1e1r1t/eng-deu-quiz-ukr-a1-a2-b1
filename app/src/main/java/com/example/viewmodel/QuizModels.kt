@@ -1,5 +1,8 @@
 package com.example.viewmodel
 
+import com.example.data.model.ExamQuestion
+import com.example.data.model.ExamSection
+import com.example.data.model.MiniDialogue
 import com.example.data.model.Sentence
 import com.example.data.model.Word
 
@@ -95,6 +98,11 @@ sealed class Screen {
     object ModeSelection : Screen()
     data class Quiz(val mode: QuizMode, val category: String? = null) : Screen()
     object SentenceBuilder : Screen()
+    object Dialogues : Screen()
+    data class DialogueDetail(val dialogueId: String) : Screen()
+    object ExamPrep : Screen()
+    data class ExamSession(val languageCode: String, val section: ExamSection?, val isMockExam: Boolean) : Screen()
+    data class ExamWritingSpeaking(val languageCode: String) : Screen()
     object Dictionary : Screen()
     object Stats : Screen()
     object GeminiChat : Screen()
@@ -192,6 +200,31 @@ data class SentenceBuilderSessionState(
     val score: Int = 0,
     val completedCount: Int = 0,
     val isFinished: Boolean = false
+)
+
+data class DialogueSessionState(
+    val dialogue: MiniDialogue,
+    val visibleLinesCount: Int = 1,
+    val showTranslations: Boolean = true,
+    val slowAudio: Boolean = false,
+    val selectedChoiceIndex: Int? = null,
+    val isChallengeCorrect: Boolean = false,
+    val xpJustAwarded: Boolean = false
+)
+
+data class ExamSessionState(
+    val language: LearningLanguage,
+    val section: ExamSection?,
+    val isMockExam: Boolean,
+    val questions: List<ExamQuestion>,
+    val currentIndex: Int = 0,
+    val selectedOptions: Map<String, Int> = emptyMap(),
+    val isCurrentAnswered: Boolean = false,
+    val showTranscript: Boolean = false,
+    val slowAudio: Boolean = false,
+    val remainingSeconds: Int = 600,
+    val isFinished: Boolean = false,
+    val xpEarned: Int = 0
 )
 
 enum class ChatAuthor {

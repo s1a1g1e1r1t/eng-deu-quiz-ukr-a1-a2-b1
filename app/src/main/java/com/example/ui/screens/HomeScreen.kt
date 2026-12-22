@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.InitialDialogues
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentEmerald
 import com.example.ui.theme.AccentGold
@@ -91,6 +94,14 @@ fun HomeScreen(
     val mistakes by viewModel.mistakeWords.collectAsState()
     val bookmarks by viewModel.bookmarkedWords.collectAsState()
     val userProgress by viewModel.userProgress.collectAsState()
+    val completedDialogueIds by viewModel.completedDialogueIds.collectAsState()
+
+    val levelDialogues = remember(selectedLanguage, selectedLevel) {
+        InitialDialogues.getDialogues(selectedLanguage.code, selectedLevel.code)
+    }
+    val completedDialoguesCount = remember(levelDialogues, completedDialogueIds) {
+        levelDialogues.count { it.id in completedDialogueIds }
+    }
 
     val levelWords = remember(allWords, selectedLanguage, selectedLevel) {
         allWords.filter {
@@ -590,6 +601,96 @@ fun HomeScreen(
                                 )
                             }
                             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Перейти", tint = AccentGold)
+                        }
+                    }
+
+                    Card(
+                        onClick = { viewModel.navigateTo(Screen.Dialogues) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialogues_entry_card"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = AccentCyan.copy(alpha = 0.12f)),
+                        border = BorderStroke(1.5.dp, AccentCyan.copy(alpha = 0.48f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(AccentCyan),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Forum, contentDescription = "Міні-діалоги", tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Міні-діалоги (${selectedLanguage.code} ${selectedLevel.code}) • $completedDialoguesCount/${levelDialogues.size}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Життєві ситуації з озвучкою, підказками та міні-тестом",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Відкрити діалоги", tint = AccentCyan)
+                        }
+                    }
+
+                    Card(
+                        onClick = {
+                            viewModel.selectLevel(CefrLevel.B1)
+                            viewModel.navigateTo(Screen.ExamPrep)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("exam_b1_entry_card"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = AccentEmerald.copy(alpha = 0.12f)),
+                        border = BorderStroke(1.5.dp, AccentEmerald.copy(alpha = 0.5f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(AccentEmerald),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.WorkspacePremium, contentDescription = "Іспит B1", tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Підготовка до іспиту B1 (${selectedLanguage.code})",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (selectedLanguage == LearningLanguage.DE)
+                                        "Goethe / telc B1: Lesen, Hören, Schreiben, Sprechen + пробний тест"
+                                    else
+                                        "Cambridge PET B1: Reading, Listening, Writing, Speaking + пробний тест",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Відкрити іспит B1", tint = AccentEmerald)
                         }
                     }
 

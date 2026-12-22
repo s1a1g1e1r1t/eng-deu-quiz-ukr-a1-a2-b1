@@ -24,12 +24,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.InitialDialogues
 import com.example.data.database.AppDatabase
+import com.example.data.model.ExamWritingSpeakingTask
+import com.example.data.model.MiniDialogue
 import com.example.data.model.Word
+import com.example.data.repository.DialogueProgressStore
+import com.example.data.repository.ExamProgressStore
 import com.example.data.repository.WordRepository
 import com.example.ui.components.AppBottomNav
 import com.example.ui.components.AppTopBar
+import com.example.ui.screens.DialogueDetailScreen
+import com.example.ui.screens.DialoguesScreen
 import com.example.ui.screens.DictionaryScreen
+import com.example.ui.screens.ExamPrepScreen
+import com.example.ui.screens.ExamSessionScreen
+import com.example.ui.screens.ExamWritingSpeakingScreen
 import com.example.ui.screens.FlashcardsScreen
 import com.example.ui.screens.GeminiChatScreen
 import com.example.ui.screens.HomeScreen
@@ -42,6 +52,8 @@ import com.example.ui.screens.WordBuilderScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.PrimaryIndigo
 import com.example.util.TtsHelper
+import com.example.viewmodel.CefrLevel
+import com.example.viewmodel.ExamViewModel
 import com.example.viewmodel.GeminiChatViewModel
 import com.example.viewmodel.LearningLanguage
 import com.example.viewmodel.MainViewModel
@@ -62,6 +74,8 @@ class MainActivity : ComponentActivity() {
             database.userProgressDao(),
             database.sentenceDao()
         )
+        val dialogueProgressStore = DialogueProgressStore(this)
+        val examProgressStore = ExamProgressStore(this)
         ttsHelper = TtsHelper(this)
 
         val factory = object : ViewModelProvider.Factory {
@@ -69,7 +83,10 @@ class MainActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return when {
                     modelClass.isAssignableFrom(MainViewModel::class.java) -> {
-                        MainViewModel(repository, ttsHelper) as T
+                        MainViewModel(repository, ttsHelper, dialogueProgressStore) as T
+                    }
+                    modelClass.isAssignableFrom(ExamViewModel::class.java) -> {
+                        ExamViewModel(repository, ttsHelper, examProgressStore) as T
                     }
                     modelClass.isAssignableFrom(GeminiChatViewModel::class.java) -> {
                         GeminiChatViewModel(ttsHelper) as T
@@ -82,9 +99,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             MyApplicationTheme {
                 val viewModel: MainViewModel = viewModel(factory = factory)
+                val examViewModel: ExamViewModel = viewModel(factory = factory)
                 val geminiChatViewModel: GeminiChatViewModel = viewModel(factory = factory)
                 VocabAppContent(
                     viewModel = viewModel,
+                    examViewModel = examViewModel,
                     geminiChatViewModel = geminiChatViewModel
                 )
             }
@@ -100,6 +119,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun VocabAppContent(
     viewModel: MainViewModel,
+    examViewModel: ExamViewModel,
     geminiChatViewModel: GeminiChatViewModel
 ) {
     val currentScreen by viewModel.currentScreen.collectAsState()
@@ -107,23 +127,44 @@ fun VocabAppContent(
     val selectedLevel by viewModel.selectedLevel.collectAsState()
     val selectedLanguage by viewModel.selectedLanguage.collectAsState()
 
-    BackHandler(enabled = currentScreen !is Screen.Home) {
+    val handleNavigateBack: () -> Unit = {
+        if (currentScreen is Screen.ExamSession) {
+            examViewModel.stopTimerAndAudio()
+        }
         viewModel.navigateBack()
+    }
+
+    BackHandler(enabled = currentScreen !is Screen.Home) {
+        handleNavigateBack()
     }
 
     val topBarTitle = when (val screen = currentScreen) {
         is Screen.Home -> "Eng-Deu ${selectedLanguage.flag} ${selectedLanguage.code} • ${selectedLevel.code}"
         is Screen.ModeSelection -> "Вікторини ${selectedLanguage.code} • ${selectedLevel.code}"
         is Screen.SentenceBuilder -> "100 речень (${selectedLanguage.code} ${selectedLevel.code})"
+        is Screen.Dialogues -> "Діалоги ${selectedLanguage.flag} ${selectedLanguage.code} • ${selectedLevel.code}"
+        is Screen.DialogueDetail -> InitialDialogues.findById(screen.dialogueId)?.titleUa ?: "Міні-діалог"
+        is Screen.ExamPrep -> "Іспит B1 ${selectedLanguage.flag} ${selectedLanguage.code}"
+        is Screen.ExamSession -> {
+            if (screen.isMockExam) "Пробний іспит ${screen.languageCode} B1"
+            else "${screen.section?.titleUa ?: "Іспит"} (${screen.languageCode} B1)"
+        }
+        is Screen.ExamWritingSpeaking -> "Письмо та мовлення (${screen.languageCode} B1)"
         is Screen.Dictionary -> "Словник EN / DE"
         is Screen.Stats -> "Мій прогрес"
         is Screen.GeminiChat -> "Gemini AI-репетитор"
         is Screen.Quiz -> screen.category?.let { "$it • ${selectedLanguage.code}" } ?: screen.mode.titleUa
     }
 
-    val hideBottomNav = currentScreen is Screen.Quiz || currentScreen is Screen.GeminiChat
+    val hideBottomNav = currentScreen is Screen.Quiz ||
+        currentScreen is Screen.GeminiChat ||
+        currentScreen is Screen.DialogueDetail ||
+        currentScreen is Screen.ExamSession ||
+        currentScreen is Screen.ExamWritingSpeaking
     val showGeminiFab = currentScreen is Screen.Home ||
         currentScreen is Screen.ModeSelection ||
+        currentScreen is Screen.Dialogues ||
+        currentScreen is Screen.ExamPrep ||
         currentScreen is Screen.Dictionary ||
         currentScreen is Screen.Stats
 
@@ -134,13 +175,30 @@ fun VocabAppContent(
         geminiChatViewModel.askAboutWord(word, wordLang, selectedLevel)
     }
 
+    val practiceDialogueWithGemini: (MiniDialogue) -> Unit = { dialogue ->
+        val dialogueLang = if (dialogue.language.equals("DE", ignoreCase = true)) LearningLanguage.DE else LearningLanguage.EN
+        val dialogueLevel = CefrLevel.entries.firstOrNull { it.code.equals(dialogue.level, ignoreCase = true) } ?: selectedLevel
+        viewModel.selectLanguage(dialogueLang)
+        viewModel.selectLevel(dialogueLevel)
+        viewModel.navigateTo(Screen.GeminiChat)
+        geminiChatViewModel.startDialogueRoleplay(dialogue, dialogueLang, dialogueLevel)
+    }
+
+    val reviewExamWithGemini: (ExamWritingSpeakingTask, String) -> Unit = { task, draft ->
+        val taskLang = if (task.language.equals("DE", ignoreCase = true)) LearningLanguage.DE else LearningLanguage.EN
+        viewModel.selectLanguage(taskLang)
+        viewModel.selectLevel(CefrLevel.B1)
+        viewModel.navigateTo(Screen.GeminiChat)
+        geminiChatViewModel.reviewExamDraft(task, draft, taskLang)
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
             AppTopBar(
                 title = topBarTitle,
                 canNavigateBack = currentScreen !is Screen.Home,
-                onNavigateBack = { viewModel.navigateBack() },
+                onNavigateBack = handleNavigateBack,
                 streak = userProgress?.currentStreak ?: 1,
                 xp = userProgress?.totalXp ?: 0
             )
@@ -195,6 +253,50 @@ fun VocabAppContent(
                     SentenceBuilderScreen(
                         viewModel = viewModel,
                         onHome = { viewModel.navigateTo(Screen.Home) }
+                    )
+                }
+                is Screen.Dialogues -> {
+                    DialoguesScreen(viewModel = viewModel)
+                }
+                is Screen.DialogueDetail -> {
+                    DialogueDetailScreen(
+                        viewModel = viewModel,
+                        onPracticeWithGemini = practiceDialogueWithGemini
+                    )
+                }
+                is Screen.ExamPrep -> {
+                    ExamPrepScreen(
+                        selectedLanguage = selectedLanguage,
+                        onSelectLanguage = { viewModel.selectLanguage(it) },
+                        examViewModel = examViewModel,
+                        onStartSection = { lang, section ->
+                            examViewModel.startSection(lang, section)
+                            viewModel.navigateTo(Screen.ExamSession(lang.code, section, isMockExam = false))
+                        },
+                        onStartMockExam = { lang ->
+                            examViewModel.startMockExam(lang)
+                            viewModel.navigateTo(Screen.ExamSession(lang.code, section = null, isMockExam = true))
+                        },
+                        onOpenWritingSpeaking = { lang ->
+                            viewModel.navigateTo(Screen.ExamWritingSpeaking(lang.code))
+                        }
+                    )
+                }
+                is Screen.ExamSession -> {
+                    ExamSessionScreen(
+                        examViewModel = examViewModel,
+                        onBackToHub = {
+                            examViewModel.stopTimerAndAudio()
+                            viewModel.navigateBack()
+                        }
+                    )
+                }
+                is Screen.ExamWritingSpeaking -> {
+                    val taskLang = if (screen.languageCode.equals("DE", ignoreCase = true)) LearningLanguage.DE else LearningLanguage.EN
+                    ExamWritingSpeakingScreen(
+                        language = taskLang,
+                        examViewModel = examViewModel,
+                        onReviewWithGemini = reviewExamWithGemini
                     )
                 }
                 is Screen.Quiz -> {
