@@ -111,12 +111,12 @@ class GeminiChatViewModel(
             return
         }
 
-        val apiKey = BuildConfig.GEMINI_API_KEY
-        if (apiKey.isBlank() || apiKey == "MY_GEMINI_API_KEY") {
+        val apiKey = ""
+        if (apiKey.isBlank()) {
             _uiState.update {
                 it.copy(
                     requestState = GeminiRequestState.Error(
-                        "Не налаштовано GEMINI_API_KEY. Додайте ключ у панель Secrets в AI Studio."
+                        "Ai-чат вимкнено у публічній версії"
                     ),
                     lastFailedPrompt = cleanPrompt
                 )
