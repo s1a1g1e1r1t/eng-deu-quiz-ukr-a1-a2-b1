@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -289,6 +290,59 @@ fun DialoguesScreen(
                     isCompleted = isCompleted,
                     onClick = { viewModel.openDialogue(dialogue) }
                 )
+            }
+
+            // Live Conversation Translator Card
+            item {
+                Card(
+                    onClick = { viewModel.navigateTo(Screen.ConversationTranslator) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialogues_live_translator_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = AccentCyan.copy(alpha = 0.12f)),
+                    border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(AccentCyan),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Translate,
+                                contentDescription = "Переклад розмов",
+                                tint = Color.White
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Переклад живої розмови → UA",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Розпізнавай голос або вставляй діалог EN/DE для перекладу українською",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Відкрити перекладач",
+                            tint = AccentCyan
+                        )
+                    }
+                }
             }
 
             // Custom Roleplay with Gemini Card

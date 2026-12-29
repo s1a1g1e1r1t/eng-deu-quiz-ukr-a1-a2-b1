@@ -29,6 +29,7 @@ class TtsHelper(context: Context) : TextToSpeech.OnInitListener {
     private fun localeFor(languageCode: String): Locale {
         return when (languageCode.uppercase()) {
             "DE" -> Locale.GERMANY
+            "UA", "UK" -> Locale.Builder().setLanguage("uk").setRegion("UA").build()
             else -> Locale.US
         }
     }

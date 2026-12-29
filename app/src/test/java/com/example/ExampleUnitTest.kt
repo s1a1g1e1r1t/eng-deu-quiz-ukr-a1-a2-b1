@@ -6,6 +6,7 @@ import com.example.data.InitialSentences
 import com.example.data.InitialWords
 import com.example.data.model.ExamSection
 import com.example.data.model.Word
+import com.example.viewmodel.TranslationResponseParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -91,5 +92,28 @@ class ExampleUnitTest {
                     )
                 }
         }
+    }
+
+    @Test
+    fun translationParserHandlesJsonMarkdownAndFallback() {
+        val rawJson = """
+            ```json
+            {
+              "detectedLanguage": "DE",
+              "translationUa": "Вибачте, як мені найшвидше дістатися до головного вокзалу?",
+              "noteUa": "der Hauptbahnhof — головний вокзал (у Dativ: zum Hauptbahnhof).",
+              "replyForeign": "Gehen Sie geradeaus und dann links.",
+              "replyUa": "Ідіть прямо, а потім ліворуч."
+            }
+            ```
+        """.trimIndent()
+        val parsed = TranslationResponseParser.parse(rawJson, "EN")
+        assertEquals("DE", parsed.detectedLanguage)
+        assertTrue(parsed.translationUa.contains("головного вокзалу"))
+        assertEquals("Gehen Sie geradeaus und dann links.", parsed.replySuggestionForeign)
+
+        val fallback = TranslationResponseParser.parse("Побачимося завтра о дев'ятій.", "EN")
+        assertEquals("EN", fallback.detectedLanguage)
+        assertEquals("Побачимося завтра о дев'ятій.", fallback.translationUa)
     }
 }

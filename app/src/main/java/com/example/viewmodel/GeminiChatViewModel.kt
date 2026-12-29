@@ -3,56 +3,59 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.BuildConfig
 import com.example.data.model.ExamWritingSpeakingTask
 import com.example.data.model.MiniDialogue
 import com.example.data.model.Word
 import com.example.util.TtsHelper
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 private const val TAG = "GeminiChatViewModel"
-private const val OVERALL_TIMEOUT_MS = 60_000L
-private const val GEMINI_MODEL = "gemini-3.8-flash"
-private const val GEMINI_ENDPOINT =
-    "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL:generateContent"
+private const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
 
-private data class ChatTurn(
-    val role: String,
-    val text: String
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
 )
 
 class GeminiChatViewModel(
     private val ttsHelper: TtsHelper
 ) : ViewModel() {
-
-    private val httpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(55, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
-            .build()
-    }
 
     private val systemPrompt = """
         Ти — дружній та досвідчений AI-репетитор Gemini у додатку для вивчення англійської (EN) та німецької (DE) мов для рівнів A1, A2, B1.
@@ -62,7 +65,29 @@ class GeminiChatViewModel(
         Відповідай структуровано, лаконічно та зрозуміло для рівня учня.
     """.trimIndent()
 
-    private val conversationHistory = mutableListOf<ChatTurn>()
+    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            systemInstruction = content { text(systemPrompt) },
+            generationConfig = generationConfig {
+                temperature = 0.7f
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            }
+        )
+
+    private val primaryModel by lazy {
+        // gemini-4-hydrogen defaults to HIGH and rejects MINIMAL with HTTP 400; LOW keeps latency low safely.
+        createModel(PRIMARY_MODEL_NAME, ThinkingLevel.LOW)
+    }
+
+    private val fallbackModel by lazy {
+        createModel(FALLBACK_MODEL_NAME, ThinkingLevel.MINIMAL)
+    }
+
+    private val conversationHistory = mutableListOf<Content>()
     private var generationJob: Job? = null
 
     private val _uiState = MutableStateFlow(GeminiChatUiState())
@@ -111,19 +136,6 @@ class GeminiChatViewModel(
             return
         }
 
-        val apiKey = ""
-        if (apiKey.isBlank()) {
-            _uiState.update {
-                it.copy(
-                    requestState = GeminiRequestState.Error(
-                        "Ai-чат вимкнено у публічній версії"
-                    ),
-                    lastFailedPrompt = cleanPrompt
-                )
-            }
-            return
-        }
-
         val userMessage = GeminiChatMessage(
             id = UUID.randomUUID().toString(),
             author = ChatAuthor.USER,
@@ -151,20 +163,33 @@ class GeminiChatViewModel(
 
         generationJob = viewModelScope.launch {
             try {
-                val finalResponse = withTimeout(OVERALL_TIMEOUT_MS) {
-                    callGeminiRestApi(
-                        apiKey = apiKey,
-                        historySnapshot = historySnapshot,
-                        contextualPrompt = contextualPrompt
-                    )
+                val finalResponse = runWithFallback { model ->
+                    val chat = model.startChat(history = historySnapshot)
+                    val accumulated = StringBuilder()
+                    updateAssistantMessage(assistantMsgId, "", isStreaming = true)
+                    _uiState.update { it.copy(requestState = GeminiRequestState.Loading) }
+
+                    chat.sendMessageStream(contextualPrompt).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            accumulated.append(delta)
+                            updateAssistantMessage(
+                                assistantMsgId,
+                                accumulated.toString(),
+                                isStreaming = true
+                            )
+                            _uiState.update { it.copy(requestState = GeminiRequestState.Streaming) }
+                        }
+                    }
+                    accumulated.toString().trim()
                 }
 
                 if (finalResponse.isBlank()) {
                     throw IllegalStateException("Модель повернула порожню відповідь.")
                 }
 
-                conversationHistory.add(ChatTurn(role = "user", text = contextualPrompt))
-                conversationHistory.add(ChatTurn(role = "model", text = finalResponse))
+                conversationHistory.add(content("user") { text(contextualPrompt) })
+                conversationHistory.add(content("model") { text(finalResponse) })
 
                 _uiState.update { state ->
                     state.copy(
@@ -180,12 +205,12 @@ class GeminiChatViewModel(
                     )
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Gemini chat timed out", e)
+                Log.e(TAG, "Gemini chat timed out after fallback attempt", e)
                 removeMessageById(assistantMsgId)
                 _uiState.update {
                     it.copy(
                         requestState = GeminiRequestState.Error(
-                            "Час очікування відповіді вийшов (60 сек). Перевірте інтернет і спробуйте знову."
+                            "Час очікування відповіді вийшов. Перевірте інтернет і спробуйте знову."
                         ),
                         lastFailedPrompt = cleanPrompt
                     )
@@ -205,91 +230,63 @@ class GeminiChatViewModel(
         }
     }
 
-    private suspend fun callGeminiRestApi(
-        apiKey: String,
-        historySnapshot: List<ChatTurn>,
-        contextualPrompt: String
-    ): String = withContext(Dispatchers.IO) {
-        val contentsArray = JSONArray().apply {
-            historySnapshot.forEach { turn ->
-                put(
-                    JSONObject().apply {
-                        put("role", turn.role)
-                        put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary chat model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary chat model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+    }
+
+    private fun updateAssistantMessage(messageId: String, text: String, isStreaming: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages.map { msg ->
+                    if (msg.id == messageId) {
+                        msg.copy(text = text, isStreaming = isStreaming)
+                    } else {
+                        msg
                     }
-                )
-            }
-            put(
-                JSONObject().apply {
-                    put("role", "user")
-                    put("parts", JSONArray().put(JSONObject().put("text", contextualPrompt)))
                 }
             )
-        }
-
-        val payload = JSONObject().apply {
-            put(
-                "systemInstruction",
-                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
-            )
-            put("contents", contentsArray)
-            put(
-                "generationConfig",
-                JSONObject().apply {
-                    put("temperature", 0.7)
-                    put("maxOutputTokens", 1024)
-                }
-            )
-        }
-
-        val requestBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-        val request = Request.Builder()
-            .url(GEMINI_ENDPOINT)
-            .addHeader("x-goog-api-key", apiKey)
-            .addHeader("Content-Type", "application/json")
-            .post(requestBody)
-            .build()
-
-        httpClient.newCall(request).execute().use { response ->
-            val rawBody = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                val apiError = try {
-                    JSONObject(rawBody).optJSONObject("error")?.optString("message").orEmpty()
-                } catch (_: Exception) {
-                    ""
-                }
-                val message = apiError.ifBlank { "HTTP ${response.code}" }
-                throw IOException("Помилка Gemini API (${response.code}): $message")
-            }
-
-            val json = JSONObject(rawBody)
-            val candidates = json.optJSONArray("candidates")
-                ?: throw IllegalStateException("Відповідь не містить варіантів.")
-            val firstCandidate = candidates.optJSONObject(0)
-                ?: throw IllegalStateException("Модель повернула порожню відповідь.")
-            val parts = firstCandidate.optJSONObject("content")?.optJSONArray("parts")
-                ?: throw IllegalStateException("Відповідь не містить тексту.")
-
-            val resultText = StringBuilder()
-            for (i in 0 until parts.length()) {
-                val partText = parts.optJSONObject(i)?.optString("text").orEmpty()
-                if (partText.isNotEmpty()) {
-                    resultText.append(partText)
-                }
-            }
-            resultText.toString().trim()
         }
     }
 
     private fun formatUserErrorMessage(e: Exception): String {
         val raw = e.localizedMessage?.takeIf { it.isNotBlank() }
         return when (e) {
-            is SocketTimeoutException ->
+            is SocketTimeoutException, is RequestTimeoutException ->
                 "Сервер Gemini не відповів вчасно. Спробуйте ще раз."
             is UnknownHostException ->
                 "Немає стабільного з'єднання з сервером Gemini. Перевірте інтернет."
-            is IOException ->
-                raw ?: "Не вдалося з'єднатися з Gemini API. Перевірте інтернет або ключ."
+            is QuotaExceededException ->
+                "Перевищено ліміт запитів. Спробуйте за хвилину."
             else ->
                 raw ?: "Не вдалося отримати відповідь від Gemini (${e::class.java.simpleName})."
         }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,6 +86,7 @@ import java.util.Locale
 fun HomeScreen(
     viewModel: MainViewModel,
     onNavigateToModes: () -> Unit,
+    onOpenTranslator: () -> Unit = { viewModel.navigateTo(Screen.ConversationTranslator) },
     modifier: Modifier = Modifier
 ) {
     val allWords by viewModel.allWords.collectAsState()
@@ -691,6 +693,48 @@ fun HomeScreen(
                                 )
                             }
                             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Відкрити іспит B1", tint = AccentEmerald)
+                        }
+                    }
+
+                    Card(
+                        onClick = onOpenTranslator,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("conversation_translator_entry_card"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = PrimaryIndigoLight.copy(alpha = 0.14f)),
+                        border = BorderStroke(1.5.dp, PrimaryIndigoLight.copy(alpha = 0.5f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Brush.linearGradient(listOf(AccentCyan, PrimaryIndigo))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Translate, contentDescription = "Переклад розмов", tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Переклад розмов (EN / DE → UA)",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Голос у реальному часі або вставка діалогу з підказками",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Відкрити перекладач", tint = PrimaryIndigo)
                         }
                     }
 

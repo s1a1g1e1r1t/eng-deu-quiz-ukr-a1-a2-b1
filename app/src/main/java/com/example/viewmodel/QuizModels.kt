@@ -103,6 +103,7 @@ sealed class Screen {
     object ExamPrep : Screen()
     data class ExamSession(val languageCode: String, val section: ExamSection?, val isMockExam: Boolean) : Screen()
     data class ExamWritingSpeaking(val languageCode: String) : Screen()
+    object ConversationTranslator : Screen()
     object Dictionary : Screen()
     object Stats : Screen()
     object GeminiChat : Screen()

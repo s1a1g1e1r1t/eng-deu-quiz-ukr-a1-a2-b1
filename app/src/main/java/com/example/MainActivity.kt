@@ -34,6 +34,7 @@ import com.example.data.repository.ExamProgressStore
 import com.example.data.repository.WordRepository
 import com.example.ui.components.AppBottomNav
 import com.example.ui.components.AppTopBar
+import com.example.ui.screens.ConversationTranslatorScreen
 import com.example.ui.screens.DialogueDetailScreen
 import com.example.ui.screens.DialoguesScreen
 import com.example.ui.screens.DictionaryScreen
@@ -52,19 +53,24 @@ import com.example.ui.screens.WordBuilderScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.PrimaryIndigo
 import com.example.util.TtsHelper
+import com.example.util.configureAppCheck
 import com.example.viewmodel.CefrLevel
+import com.example.viewmodel.ConversationTranslatorViewModel
 import com.example.viewmodel.ExamViewModel
 import com.example.viewmodel.GeminiChatViewModel
 import com.example.viewmodel.LearningLanguage
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.QuizMode
 import com.example.viewmodel.Screen
+import com.example.viewmodel.TranslatorSourceLang
 
 class MainActivity : ComponentActivity() {
     private lateinit var ttsHelper: TtsHelper
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        configureAppCheck(this, intent)
 
         enableEdgeToEdge()
 
@@ -88,6 +94,9 @@ class MainActivity : ComponentActivity() {
                     modelClass.isAssignableFrom(ExamViewModel::class.java) -> {
                         ExamViewModel(repository, ttsHelper, examProgressStore) as T
                     }
+                    modelClass.isAssignableFrom(ConversationTranslatorViewModel::class.java) -> {
+                        ConversationTranslatorViewModel(ttsHelper) as T
+                    }
                     modelClass.isAssignableFrom(GeminiChatViewModel::class.java) -> {
                         GeminiChatViewModel(ttsHelper) as T
                     }
@@ -100,10 +109,12 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme {
                 val viewModel: MainViewModel = viewModel(factory = factory)
                 val examViewModel: ExamViewModel = viewModel(factory = factory)
+                val translatorViewModel: ConversationTranslatorViewModel = viewModel(factory = factory)
                 val geminiChatViewModel: GeminiChatViewModel = viewModel(factory = factory)
                 VocabAppContent(
                     viewModel = viewModel,
                     examViewModel = examViewModel,
+                    translatorViewModel = translatorViewModel,
                     geminiChatViewModel = geminiChatViewModel
                 )
             }
@@ -120,6 +131,7 @@ class MainActivity : ComponentActivity() {
 fun VocabAppContent(
     viewModel: MainViewModel,
     examViewModel: ExamViewModel,
+    translatorViewModel: ConversationTranslatorViewModel,
     geminiChatViewModel: GeminiChatViewModel
 ) {
     val currentScreen by viewModel.currentScreen.collectAsState()
@@ -150,6 +162,7 @@ fun VocabAppContent(
             else "${screen.section?.titleUa ?: "Іспит"} (${screen.languageCode} B1)"
         }
         is Screen.ExamWritingSpeaking -> "Письмо та мовлення (${screen.languageCode} B1)"
+        is Screen.ConversationTranslator -> "Переклад розмов (EN/DE → UA)"
         is Screen.Dictionary -> "Словник EN / DE"
         is Screen.Stats -> "Мій прогрес"
         is Screen.GeminiChat -> "Gemini AI-репетитор"
@@ -160,7 +173,8 @@ fun VocabAppContent(
         currentScreen is Screen.GeminiChat ||
         currentScreen is Screen.DialogueDetail ||
         currentScreen is Screen.ExamSession ||
-        currentScreen is Screen.ExamWritingSpeaking
+        currentScreen is Screen.ExamWritingSpeaking ||
+        currentScreen is Screen.ConversationTranslator
     val showGeminiFab = currentScreen is Screen.Home ||
         currentScreen is Screen.ModeSelection ||
         currentScreen is Screen.Dialogues ||
@@ -243,7 +257,14 @@ fun VocabAppContent(
                 is Screen.Home -> {
                     HomeScreen(
                         viewModel = viewModel,
-                        onNavigateToModes = { viewModel.navigateTo(Screen.ModeSelection) }
+                        onNavigateToModes = { viewModel.navigateTo(Screen.ModeSelection) },
+                        onOpenTranslator = {
+                            translatorViewModel.setSourceLang(
+                                if (selectedLanguage == LearningLanguage.DE) TranslatorSourceLang.DE
+                                else TranslatorSourceLang.EN
+                            )
+                            viewModel.navigateTo(Screen.ConversationTranslator)
+                        }
                     )
                 }
                 is Screen.ModeSelection -> {
@@ -298,6 +319,9 @@ fun VocabAppContent(
                         examViewModel = examViewModel,
                         onReviewWithGemini = reviewExamWithGemini
                     )
+                }
+                is Screen.ConversationTranslator -> {
+                    ConversationTranslatorScreen(viewModel = translatorViewModel)
                 }
                 is Screen.Quiz -> {
                     when (screen.mode) {
