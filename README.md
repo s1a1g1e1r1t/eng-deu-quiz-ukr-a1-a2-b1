@@ -20,3 +20,4 @@ View your app in AI Studio: https://ai.studio/apps/b00b8837-eecf-49f4-823b-142c3
 5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
 6. Run the app on an emulator or physical device
 7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+<img width="216" height="414" alt="Знімок екрану_2026-12-29_15-30-27" src="https://github.com/user-attachments/assets/f418e442-012a-4495-8418-f5ef120ff912" />
